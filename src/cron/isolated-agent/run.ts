@@ -59,6 +59,7 @@ import { createCronRunDiagnosticsFromError, mergeCronRunDiagnostics } from "../r
 import {
   resolveCronAgentErrorClassification,
   resolveCronAgentTerminalOutcome,
+  resolveCronRunErrorReason,
 } from "../run-error-reason.js";
 import { createCronScriptEvidenceCollector, scriptEvidenceDefinition } from "../script-offer.js";
 import {
@@ -536,10 +537,14 @@ async function runCronIsolatedAgentTurnInTrace(
                 outcome = "error";
                 outcomeError = finalized.error;
                 const runError = execution.runResult.meta?.error;
-                finalized.errorClassification = resolveCronAgentErrorClassification(
-                  terminalOutcome,
-                  runError?.reason,
-                );
+                finalized.errorClassification =
+                  resolveCronAgentErrorClassification(
+                    terminalOutcome,
+                    resolveCronRunErrorReason(
+                      finalized.error,
+                      prepared.context.liveSelection.provider,
+                    ) ?? runError?.reason,
+                  );
                 finalized.interruptedByRestart =
                   resolveAgentRunErrorLifecycleFields(undefined, abortSignal).stopReason ===
                   "restart";
