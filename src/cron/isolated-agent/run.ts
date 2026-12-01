@@ -59,7 +59,6 @@ import { createCronRunDiagnosticsFromError, mergeCronRunDiagnostics } from "../r
 import {
   resolveCronAgentErrorClassification,
   resolveCronAgentTerminalOutcome,
-  resolveCronRunErrorReason,
 } from "../run-error-reason.js";
 import { createCronScriptEvidenceCollector, scriptEvidenceDefinition } from "../script-offer.js";
 import {
@@ -77,6 +76,7 @@ import {
 import { prepareCronRunContext } from "./run-prepare-context.js";
 import type { RunCronAgentTurnParams } from "./run-prepare-runtime.js";
 import type { PreparedCronRunContext } from "./run-prepare.js";
+import { resolveCronReturnedErrorReason } from "./run-returned-error-reason.js";
 import type { MutableCronSession } from "./run-session-state.js";
 import { applyCronRunUsage, recordCronRunUsage } from "./run-usage.js";
 import { logWarn } from "./run.runtime.js";
@@ -537,14 +537,18 @@ async function runCronIsolatedAgentTurnInTrace(
                 outcome = "error";
                 outcomeError = finalized.error;
                 const runError = execution.runResult.meta?.error;
-                finalized.errorClassification =
-                  resolveCronAgentErrorClassification(
-                    terminalOutcome,
-                    resolveCronRunErrorReason(
-                      finalized.error,
-                      prepared.context.liveSelection.provider,
-                    ) ?? runError?.reason,
-                  );
+                const operationResult = ownReplyOperation?.result;
+                const returnedErrorReason = resolveCronReturnedErrorReason({
+                  payloads: execution.runResult.payloads,
+                  operationCause:
+                    operationResult?.kind === "failed" ? operationResult.cause : undefined,
+                  error: finalized.error,
+                  provider: prepared.context.liveSelection.provider,
+                });
+                finalized.errorClassification = resolveCronAgentErrorClassification(
+                  terminalOutcome,
+                  returnedErrorReason ?? runError?.reason,
+                );
                 finalized.interruptedByRestart =
                   resolveAgentRunErrorLifecycleFields(undefined, abortSignal).stopReason ===
                   "restart";
