@@ -3485,7 +3485,10 @@ fn main() {
         let state = DesktopState::new(local_url);
         app.manage(state.clone());
         let browser_app = app.handle().clone();
-        let window = WebviewWindowBuilder::from_config(app.handle(), &window_config)?
+        let window_builder = WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+        #[cfg(target_os = "linux")]
+        let window_builder = window_builder.menu(tray::window_menu(app.handle())?);
+        let window = window_builder
             .initialization_script(window_chrome::initialization_script(None, true))
             .on_page_load(|window, payload| {
                 let webview: Webview = window.as_ref().clone();
@@ -3592,7 +3595,10 @@ fn main() {
             menu.append(&gateway_windows::menu(app.handle())?)?;
         }
         app.on_menu_event(|app, event| {
-            gateway_windows::handle_menu(app, event.id().as_ref());
+            let id = event.id().as_ref();
+            gateway_windows::handle_menu(app, id);
+            #[cfg(target_os = "linux")]
+            tray::handle_window_menu(app, id);
         });
         #[cfg(target_os = "linux")]
         desktop_bridge::start(app.handle().clone());

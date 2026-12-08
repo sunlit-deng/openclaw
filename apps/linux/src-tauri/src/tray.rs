@@ -8,6 +8,8 @@ use std::sync::{
     Arc, Mutex,
 };
 use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem};
+#[cfg(target_os = "linux")]
+use tauri::menu::Submenu;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
@@ -29,6 +31,8 @@ const STOP_ID: &str = "stop-gateway";
 const RESTART_ID: &str = "restart-gateway";
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 const ADOPT_RUNTIME_ID: &str = "adopt-bundled-runtime";
+#[cfg(target_os = "linux")]
+const WINDOW_ADOPT_RUNTIME_ID: &str = "window-adopt-bundled-runtime";
 const QUIT_ID: &str = "quit";
 
 pub struct TrayHandles {
@@ -54,6 +58,29 @@ struct StatusLine {
     installed: bool,
     running: bool,
     stopped: bool,
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn window_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    let runtime_action = MenuItem::with_id(
+        app,
+        WINDOW_ADOPT_RUNTIME_ID,
+        "Use bundled runtime…",
+        true,
+        None::<&str>,
+    )?;
+    let openclaw = Submenu::with_id(app, "window-openclaw", "OpenClaw", true)?;
+    openclaw.append(&runtime_action)?;
+    MenuBuilder::new(app).item(&openclaw).build()
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn handle_window_menu(app: &AppHandle, id: &str) -> bool {
+    if id != WINDOW_ADOPT_RUNTIME_ID {
+        return false;
+    }
+    confirm_runtime_action(app);
+    true
 }
 
 #[cfg(any(target_os = "linux", test))]

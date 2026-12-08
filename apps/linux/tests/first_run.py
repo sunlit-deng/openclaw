@@ -16,6 +16,8 @@ and requires xdotool for real pointer input.
 --quick-chat checks real Quick Chat streaming, disclosure, drafts and agent selection
 and requires a private gnome-keyring-daemon.
 --desktop-sharing checks the real native settings bridge and an owned synthetic CLI process tree.
+--runtime-menu checks the bundled-runtime action in the native app menu without a tray host.
+It requires xdotool to dismiss the menu before the process exits.
 """
 
 import argparse
@@ -55,7 +57,9 @@ def role_matches(actual_role, expected_role, attributes=None):
     )
 
 
-def exercise(app, Atspi, GLib, *, remote_only, inline_fixture, binary, gateway_switch):
+def exercise(
+    app, Atspi, GLib, *, remote_only, inline_fixture, binary, gateway_switch, window_runtime_menu,
+):
     last_headings = set()
     last_controls = set()
 
@@ -161,6 +165,14 @@ def exercise(app, Atspi, GLib, *, remote_only, inline_fixture, binary, gateway_s
         if content:
             raise RuntimeError(f"Expected an empty {label!r}; refusing a remote connection")
 
+    if window_runtime_menu:
+        click("OpenClaw", "menu item")
+        wait("Use bundled runtime…", "menu item")
+        print("PASS: bundled-runtime action is available in the native window menu", flush=True)
+        subprocess.run(["xdotool", "key", "Escape"], check=True, timeout=5)
+        if inline_fixture is None:
+            return
+
     if inline_fixture is not None:
         if gateway_switch:
             def restart(*arguments):
@@ -211,7 +223,11 @@ def interrupted(signum, _frame):
     raise RuntimeError(f"Native first-run smoke interrupted by signal {signum}")
 
 
-def drive(binary, *, remote_only, local_start_failure, inline_browser, window_chrome, gateway_switch, gateway_onboarding, quick_chat, desktop_sharing, artifacts_dir):
+def drive(
+    binary, *, remote_only, local_start_failure, inline_browser, window_chrome,
+    gateway_switch, gateway_onboarding, quick_chat, desktop_sharing,
+    window_runtime_menu, artifacts_dir,
+):
     try:
         import gi
 
@@ -308,6 +324,7 @@ def drive(binary, *, remote_only, local_start_failure, inline_browser, window_ch
                 inline_fixture=inline_fixture,
                 binary=binary,
                 gateway_switch=gateway_switch or gateway_onboarding or local_start_failure or desktop_sharing,
+                window_runtime_menu=window_runtime_menu,
             )
         except BaseException:
             try:
@@ -375,6 +392,10 @@ def main():
         "--desktop-sharing", action="store_true",
         help="Verify native desktop-sharing settings, persistence, selected auth, and child cleanup",
     )
+    parser.add_argument(
+        "--runtime-menu", dest="window_runtime_menu", action="store_true",
+        help="Verify the bundled-runtime action is accessible without a tray host",
+    )
     args = parser.parse_args()
     if sys.platform != "linux" or os.geteuid() == 0:
         parser.error("Run on Linux as a non-root user; do not disable the WebKit sandbox")
@@ -392,6 +413,8 @@ def main():
         for tool in ("xdotool", "wmctrl", "xprop", "xwininfo", "openbox"):
             if shutil.which(tool) is None:
                 parser.error(f"Window chrome proof requires {tool}")
+    if args.window_runtime_menu and shutil.which("xdotool") is None:
+        parser.error("Runtime menu proof requires xdotool to dismiss the menu")
     if (args.gateway_switch or args.gateway_onboarding or args.local_start_failure or args.quick_chat or args.desktop_sharing) and shutil.which("gnome-keyring-daemon") is None:
         parser.error("Native Gateway proof requires a private gnome-keyring-daemon")
     if args.artifacts_dir:
@@ -411,6 +434,7 @@ def main():
             gateway_onboarding=args.gateway_onboarding,
             quick_chat=args.quick_chat,
             desktop_sharing=args.desktop_sharing,
+            window_runtime_menu=args.window_runtime_menu,
             artifacts_dir=args.artifacts_dir,
         )
         return
@@ -472,6 +496,8 @@ def main():
             command.append("--quick-chat")
         if args.desktop_sharing:
             command.append("--desktop-sharing")
+        if args.window_runtime_menu:
+            command.append("--runtime-menu")
         if args.artifacts_dir:
             command.extend(["--artifacts-dir", str(args.artifacts_dir)])
         command.append(str(binary))

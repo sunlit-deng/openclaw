@@ -171,6 +171,26 @@ jobs:
           python3 ../tests/stage_onboarding_runtime.py target/desktop-runtime
           cargo +stable build --locked
 
+      - name: Test bundled-runtime window menu without tray host
+        id: runtime-menu
+        shell: bash
+        run: |
+          mkdir -p "${RUNNER_TEMP}/linux-runtime-menu"
+          xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+            /usr/bin/python3 apps/linux/tests/first_run.py \
+            apps/linux/src-tauri/target/debug/openclaw-desktop --runtime-menu \
+            --artifacts-dir "${RUNNER_TEMP}/linux-runtime-menu" \
+            2>&1 | tee "${RUNNER_TEMP}/linux-runtime-menu/run.log"
+
+      - name: Upload native runtime menu proof
+        if: always() && steps.runtime-menu.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-runtime-menu
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/linux-runtime-menu
+
       - name: Test native inline browser
         id: inline-browser
         shell: bash
