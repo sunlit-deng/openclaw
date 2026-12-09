@@ -1,0 +1,41 @@
+name: Public OpenClaw validation trial
+run-name: "Proof trial 47386b6b8a3deb98a692788be6a983092451fc79 against ea03f83fd1412087712c4e53244b923d4e70b0f8"
+on:
+  push:
+    branches: [auto-pr-trial/public-proof-213907-20261209]
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    if: github.repository == 'sunlit-deng/openclaw'
+    name: Proof (${{ matrix.side }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, candidate]
+    steps:
+      - name: Checkout trial harness
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run isolated tests and CLI proof
+        shell: bash
+        env:
+          PROOF_SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          trial_work="$(mktemp -d)"
+          trap 'rm -rf "$trial_work"' EXIT
+          stop_token="$(cat /proc/sys/kernel/random/uuid)"
+          echo "::stop-commands::$stop_token"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$trial_work,dst=/work" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/proof.sh,dst=/proof.sh,readonly" \
+            -e HOME=/work/home -e CI=true -e PROOF_SIDE \
+            node:24.22.1-trixie bash /proof.sh
+          echo "::$stop_token::"
