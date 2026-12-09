@@ -42,7 +42,7 @@ run_case() (
   cp "$OPENCLAW_CONFIG_PATH" "$dir/expected.json"
 
   local code=0
-  pnpm --silent openclaw update check-release --json > "$dir/result.json" 2> "$dir/stderr" || code=$?
+  pnpm openclaw update check-release --json > "$dir/result.json" 2> "$dir/stderr" || code=$?
   cmp "$OPENCLAW_CONFIG_PATH" "$dir/expected.json"
   node - "$name" "$expected" "$code" "$dir/result.json" <<'NODE'
 const fs = require("node:fs");
@@ -52,13 +52,15 @@ const accepted = expected === "accept";
 const reason = String(result.reason ?? "");
 if (result.ok !== accepted || Number(code) !== (accepted ? 0 : 1)
     || (!accepted && !reason.includes(expected))) {
-  throw new Error(`Unexpected CLI outcome for ${name}: exit=${code}, ok=${result.ok}`);
+  const category = reason.startsWith("config-invalid:") ? "config-invalid"
+    : reason.includes("bundled packages") ? "bundled-package-admission" : "other";
+  throw new Error(`Unexpected CLI outcome for ${name}: exit=${code}, ok=${result.ok}, category=${category}`);
 }
 console.log(JSON.stringify({ case: name, exitCode: Number(code), ok: result.ok, configUnchanged: true }));
 NODE
 )
 
-legacy='{"agents":{"defaults":{"heartbeat":{"target":"last","every":"30m"},"memoryFlush":{"enabled":true,"softThresholdTokens":4000}}}}'
+legacy='{"agents":{"defaults":{"heartbeat":{"every":"4h"},"compaction":{"memoryFlush":{"enabled":true,"model":"example/model"}}},"entries":{"main":{"heartbeat":{"every":"4h"}}}}}'
 invalid='{"agents":{"defaults":{"notARealSetting":true}}}'
 if [[ "$PROOF_SIDE" == base ]]; then
   run_case base-legacy "$legacy" config-invalid
