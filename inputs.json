@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "df6efa0a90fc212baf4f389501807b29c22dcb3a",
+  "base": "ea03f83fd1412087712c4e53244b923d4e70b0f8",
+  "tests": [
+    "src/update/check-release.test.ts"
+  ],
+  "proofSha256": "ad3185cd06d5bb54b3071d83258d6520c072cd6b05824ca5e409c632e851300e"
+}
