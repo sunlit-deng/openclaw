@@ -200,18 +200,18 @@ suite.define(() => {
           const sidebar = page.locator("openclaw-app-sidebar");
           await sidebar.locator(".sidebar-agent-card__main").click();
           await sidebar.locator('[data-value="scope:all"]').click();
-          const row = page.locator(".session-data-row").filter({ hasText: label });
+          const row = sidebar.locator(`[data-session-key="${key}"]`);
           await row.waitFor({ state: "visible" });
           await page.screenshot({
             animations: "disabled",
             fullPage: true,
-            path: path.join(suite.artifactDir, "all-agents-listed-acp-session.png"),
+            path: path.join(suite.artifactDir, "all-agents-sidebar-listed-acp-session.png"),
           });
 
           const resolvesBeforeOpen = requests.filter(
             (request) => request.method === "sessions.resolve",
           ).length;
-          await row.locator(".session-link").click();
+          await row.locator(".sidebar-recent-session__link").click();
           await expect
             .poll(() => page.evaluate(() => window.openclawControlUi?.snapshot().sessionKey))
             .toBe(key);
