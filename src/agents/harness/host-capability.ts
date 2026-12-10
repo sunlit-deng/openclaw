@@ -38,6 +38,7 @@ import { log } from "../embedded-agent-runner/logger.js";
 import { runBestEffortCallback } from "../embedded-agent-subscribe.callback.js";
 import { prepareAgentExecScratch } from "../exec-scratch.js";
 import { createCronScheduledToolProjection } from "../exec-tool-target-pinning.js";
+import { ConversationScribeWork } from "../knowledge-conversation-scribe.js";
 import { throwAgentRunRestartAbortReason } from "../run-termination.js";
 import { isToolExecutionAllowed } from "../tool-policy-shared.js";
 import type { AnyAgentTool } from "../tools/common.js";
@@ -95,6 +96,40 @@ import { createSessionNodeAuthorities } from "./node-execution-authority.js";
 /** Creates a closure-bound capability before plugin invocation. */
 export function createAgentHarnessHostCapabilities(params: AgentHarnessHostCapabilityParams) {
   const attempt = params.attempt;
+  // Plugin harnesses do not run the embedded completion checker, so keep the
+  // Codex scribe's evidence in this host closure and expose only its scoped
+  // tool callbacks. The full completion checker remains private.
+  const conversationScribe =
+    params.pluginId === "codex" &&
+    attempt.toolBindings?.knowledge_scribe === "conversations" &&
+    attempt.sessionKey &&
+    attempt.prompt
+      ? (attempt.completionCheck?.conversationScribe ??
+        ConversationScribeWork.fromPrompt(
+          attempt.sessionKey,
+          attempt.prompt,
+          attempt.config?.agents?.defaults?.userTimezone,
+        ))
+      : undefined;
+  const conversationScribeToolBindings = conversationScribe
+    ? {
+        knowledge_conversation_history_after: (key: string) => conversationScribe.historyAfter(key),
+        knowledge_plan_conversations: (key: string, updatedAt: number) =>
+          conversationScribe.isListedAt(key, updatedAt),
+        knowledge_finish_conversation: (key: string, through: number) =>
+          conversationScribe.publicationWindow(key, through),
+      }
+    : undefined;
+  const previousOnAgentToolResult = attempt.onAgentToolResult;
+  let scribeObserverActive = true;
+  const scribeObservedOnAgentToolResult = conversationScribe
+    ? (event: Parameters<NonNullable<typeof attempt.onAgentToolResult>>[0]) => {
+        if (scribeObserverActive) {
+          conversationScribe.observe(event.toolName, event.result, event.isError);
+        }
+        previousOnAgentToolResult?.(event);
+      }
+    : undefined;
   const readToolPolicyConfig = captureHostToolPolicyConfigReader(attempt);
   // Set by host policy preparation; a plugin cannot widen continuation lifetime through options.
   let toolPolicyScope: "conversation" | "turn" | undefined;
@@ -413,10 +448,18 @@ export function createAgentHarnessHostCapabilities(params: AgentHarnessHostCapab
   ) => {
     assertCurrent();
     const effectiveOptions = { ...options, ...requiredWorkspace?.apply(options) };
+    const toolBindings = conversationScribeToolBindings
+      ? {
+          ...effectiveOptions.toolBindings,
+          knowledge_scribe: "conversations",
+          ...conversationScribeToolBindings,
+        }
+      : effectiveOptions.toolBindings;
     const resourceSnapshot = skillResourceSnapshot(options);
     return {
       options: {
         ...effectiveOptions,
+        ...(toolBindings ? { toolBindings } : {}),
         readDelegationConfig,
         // Availability belongs to this prepared host, not mutable plugin inputs.
         ...toolConstructionFacts,
@@ -702,6 +745,10 @@ export function createAgentHarnessHostCapabilities(params: AgentHarnessHostCapab
       );
     },
   });
+  if (scribeObservedOnAgentToolResult) {
+    attempt.onAgentToolResult = scribeObservedOnAgentToolResult;
+  }
+  const closeCapabilities = lifetime.bindCapabilities(capabilities);
   return {
     capabilities,
     setInputAttachmentReadAllowed: media.setInputAttachmentReadAllowed,
@@ -736,6 +783,12 @@ export function createAgentHarnessHostCapabilities(params: AgentHarnessHostCapab
         release?.();
       }
     },
-    close: lifetime.bindCapabilities(capabilities),
+    close: () => {
+      scribeObserverActive = false;
+      if (attempt.onAgentToolResult === scribeObservedOnAgentToolResult) {
+        attempt.onAgentToolResult = previousOnAgentToolResult;
+      }
+      closeCapabilities();
+    },
   };
 }

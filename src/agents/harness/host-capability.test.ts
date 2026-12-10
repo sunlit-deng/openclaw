@@ -127,6 +127,88 @@ describe("agent harness host capability", () => {
     },
   );
 
+  it("binds trusted conversation listing and publication checks to the Codex host", async () => {
+    const listedAt = 1_800_000_000_100;
+    const through = 1_800_000_000_000;
+    const sourceKey = "agent:main:source";
+    const { attempt } = await admittedAttempt("codex-conversation-scribe", {
+      sessionKey: "agent:main:scribe",
+      prompt: "- Conversations: active only, from any time.\nUse knowledge_plan_conversations.",
+      toolBindings: { knowledge_scribe: "conversations" },
+    });
+    const host = createAgentHarnessHostCapabilities({ attempt, pluginId: "codex" });
+    using construct = vi
+      .spyOn(agentTools, "createOpenClawCodingToolsInternalAsync")
+      .mockResolvedValue([]);
+    try {
+      await host.capabilities.createToolSurfaceAsync!({});
+      const options = expectDefined(construct.mock.calls[0]?.[0], "host tool options");
+      expect(options).not.toHaveProperty("completionCheck");
+      const bindings = expectDefined(options.toolBindings, "host tool bindings") as {
+        knowledge_scribe?: unknown;
+        knowledge_conversation_history_after?: (key: string) => number | undefined;
+        knowledge_plan_conversations?: (key: string, updatedAt: number) => boolean;
+        knowledge_finish_conversation?: (
+          key: string,
+          through: number,
+        ) => number | "covered" | undefined;
+      };
+      expect(bindings.knowledge_scribe).toBe("conversations");
+      expect(bindings).not.toHaveProperty("completionCheck");
+      expect(bindings.knowledge_conversation_history_after?.(sourceKey)).toBeUndefined();
+
+      const observe = expectDefined(attempt.onAgentToolResult, "Codex tool result observer");
+      observe({
+        toolName: "sessions_list",
+        result: { details: { sessions: [{ key: sourceKey, updatedAt: listedAt }] } },
+        isError: false,
+      });
+      const isListedAt = expectDefined(bindings.knowledge_plan_conversations);
+      expect(isListedAt(sourceKey, listedAt)).toBe(true);
+      expect(isListedAt(sourceKey, listedAt + 1)).toBe(false);
+
+      observe({
+        toolName: "knowledge_plan_conversations",
+        result: { details: { pending: [sourceKey], covered: [] } },
+        isError: false,
+      });
+      observe({
+        toolName: "sessions_history",
+        result: {
+          details: {
+            sessionKey: sourceKey,
+            offset: 0,
+            hasMore: false,
+            messages: [{ timestamp: through }],
+          },
+        },
+        isError: false,
+      });
+      const publicationWindow = expectDefined(bindings.knowledge_finish_conversation);
+      expect(publicationWindow(sourceKey, through)).toBe(listedAt);
+
+      observe({
+        toolName: "sessions_history",
+        result: {
+          details: {
+            sessionKey: sourceKey,
+            offset: 0,
+            hasMore: false,
+            contentTruncated: true,
+            messages: [{ timestamp: through }],
+          },
+        },
+        isError: false,
+      });
+      expect(() => publicationWindow(sourceKey, through)).toThrow(
+        "No complete read of this planned source matches the proposed checkpoint",
+      );
+    } finally {
+      host.close();
+    }
+    expect(attempt.onAgentToolResult).toBeUndefined();
+  });
+
   it("keeps native GitHub specs and thread fingerprint stable across background discovery", async () => {
     const codex = await loadBundledPluginFacade<{
       createCodexDynamicToolSpecsForPromptSnapshot: (params: {
