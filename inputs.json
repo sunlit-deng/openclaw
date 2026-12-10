@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "8752074925b523d3849b4698110905b5913cb61f",
+  "base": "91252e4651f2e25d3d851d72768a6411ca096661",
+  "tests": [
+    "src/agents/harness/host-capability.test.ts"
+  ],
+  "proofSha256": "5c01766d27466318a18c7036c4669c4d2b75479e2df20247445018e63452ff61"
+}
