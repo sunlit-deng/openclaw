@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "4887512ca0a4d32eb5b5f88ba7d44fbbfefa9552",
+  "base": "12b5b7225f06fac6979149b782a7b3608feccc42",
+  "tests": [
+    "src/security/audit-synced-folder.test.ts"
+  ],
+  "proofSha256": "8536f2a4838236d4d76f9ed155acc732e3027dfac0c1d2088437a968a0e7fbe4"
+}
