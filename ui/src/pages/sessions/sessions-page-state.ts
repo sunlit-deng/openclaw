@@ -21,7 +21,6 @@ import {
   sessionAgentId,
   sessionAgentIds,
   sessionAgentIdentityById,
-  sessionPathAgentId,
   sessionTableNavigation,
 } from "./agent-scope.ts";
 import { createSessionsArchive } from "./archive-actions.ts";
