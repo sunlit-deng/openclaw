@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "profile": "changed",
+  "head": "0f891a6ab53ccbfaa623d2e50643854b62170e04",
+  "base": "7484c6c4262753e1fb8ee2de7fa1cf9e1313ece7",
+  "tests": [
+    "src/agents/model-fallback.personal-cooldown.test.ts",
+    "src/gateway/worker-environments/worker-turn-launcher-failure-recovery.test.ts"
+  ],
+  "proofSha256": "f4542088c24b2f3dcbe6a2f9fdb8ffa4f74b50542fa3e0d2f8475b7091983b3b"
+}
