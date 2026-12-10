@@ -11,7 +11,7 @@ export function resolveCronReturnedErrorReason(params: {
   provider?: string;
 }): FailoverReason | undefined {
   const terminalProviderPayload = [...(params.payloads ?? [])]
-    .reverse()
+    .toReversed()
     .find((payload) => getReplyPayloadMetadata(payload)?.terminalProviderError === true);
   const providerFailure = terminalProviderPayload
     ? getReplyPayloadMetadata(terminalProviderPayload)?.providerFailure
