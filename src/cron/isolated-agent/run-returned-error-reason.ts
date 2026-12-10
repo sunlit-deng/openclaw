@@ -7,7 +7,7 @@ import { resolveCronRunErrorReason } from "../run-error-reason.js";
 export function resolveCronReturnedErrorReason(params: {
   payloads?: ReplyPayload[];
   operationCause?: unknown;
-  error: string;
+  error?: string;
   provider?: string;
 }): FailoverReason | undefined {
   const terminalProviderPayload = [...(params.payloads ?? [])]
@@ -26,7 +26,9 @@ export function resolveCronReturnedErrorReason(params: {
   if (providerFailure) {
     return undefined;
   }
-  const inferredTextReason = resolveCronRunErrorReason(params.error, params.provider);
+  const inferredTextReason = params.error
+    ? resolveCronRunErrorReason(params.error, params.provider)
+    : undefined;
   return inferredTextReason === "overloaded" || inferredTextReason === "rate_limit"
     ? inferredTextReason
     : undefined;
