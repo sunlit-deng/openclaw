@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "targeted-ui",
+  "head": "9bc5ebedff178e2a980157f3ca090679119e45d2",
+  "base": "7a4aad73ee1982e5537fe06482a53cd43c17b1ad",
+  "tests": [
+    "ui/src/pages/chat/chat-thread-search.test.ts"
+  ],
+  "proofSha256": "b5c73404af2c65880d3c27f7b50e32634ca85858b90bd36d9730fdae1ac4f3e3"
+}

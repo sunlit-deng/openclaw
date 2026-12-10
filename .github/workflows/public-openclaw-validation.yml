@@ -1,0 +1,107 @@
+name: OpenClaw public Control UI validation
+on:
+  push:
+    branches: ['auto-pr-validation/**']
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'sunlit-deng/openclaw'
+    name: Validate (${{ matrix.side }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, candidate]
+    steps:
+      - name: Checkout reviewed validation inputs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run isolated focused validation
+        shell: bash
+        env:
+          PROOF_SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          docker build -t openclaw-ui-validation - <<'DOCKER'
+          FROM node:24.22.1-trixie
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+            libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libdbus-1-3 \
+            libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 \
+            libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+            fonts-liberation && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          stop_token="$(cat /proc/sys/kernel/random/uuid)"
+          echo "::stop-commands::$stop_token"
+          docker run --rm -i --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$work,dst=/work" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/inputs.json,dst=/inputs.json,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/proof.sh,dst=/proof.sh,readonly" \
+            -e HOME=/work/home -e CI=true -e PROOF_SIDE \
+            openclaw-ui-validation bash -euo pipefail -s <<'SH'
+          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${SSH_AUTH_SOCK:-}"
+          test ! -e /var/run/docker.sock
+          mkdir -p "$HOME" /work/repo /work/bin
+          node -e '
+            const fs = require("node:fs");
+            const x = JSON.parse(fs.readFileSync("/inputs.json", "utf8"));
+            const side = process.env.PROOF_SIDE;
+            if (!/^[a-f0-9]{40}$/.test(x.head) || !/^[a-f0-9]{40}$/.test(x.base)
+                || x.profile !== "targeted-ui" || !["base", "candidate"].includes(side)
+                || !Array.isArray(x.tests) || !x.tests.length
+                || x.tests.some(t => typeof t !== "string" || !/^ui\/src\/[A-Za-z0-9_./-]+\.(?:test|spec)\.[cm]?[jt]sx?$/.test(t) || t.split("/").includes(".."))) process.exit(1);
+            const sha = require("node:crypto").createHash("sha256").update(fs.readFileSync("/proof.sh")).digest("hex");
+            if (sha !== x.proofSha256) process.exit(1);
+            fs.writeFileSync("/work/target", side === "base" ? x.base : x.head);
+            fs.writeFileSync("/work/tests", x.tests.join("\n") + "\n");
+          '
+          target="$(cat /work/target)"
+          cd /work/repo
+          git init -q
+          if [[ "$PROOF_SIDE" == base ]]; then
+            git remote add origin https://github.com/openclaw/openclaw.git
+          else
+            git remote add origin https://github.com/sunlit-deng/openclaw.git
+          fi
+          git fetch -q --no-tags --depth=1 --filter=blob:none origin "$target"
+          test "$(git rev-parse FETCH_HEAD)" = "$target"
+          git switch -q --detach "$target"
+          printf 'Validating %s %s\n' "$PROOF_SIDE" "$target"
+          export PATH=/work/bin:$PATH
+          corepack enable --install-directory /work/bin
+          pnpm install --frozen-lockfile --store-dir /work/store
+          export PLAYWRIGHT_BROWSERS_PATH=/work/browsers
+          pnpm exec playwright install chromium
+          pnpm ui:build
+          if [[ "$PROOF_SIDE" == candidate ]]; then
+            mapfile -t tests < /work/tests
+            base="$(node -p 'require("/inputs.json").base')"
+            git fetch -q --no-tags --depth=1 --filter=blob:none https://github.com/openclaw/openclaw.git "$base"
+            git diff --name-only -z "$base" HEAD > /work/changed
+            node -e '
+              const files = require("node:fs").readFileSync("/work/changed", "utf8").split("\0").filter(Boolean);
+              if (!files.length || files.length > 5 || files.some(file => !/^ui\/src\/[A-Za-z0-9_./-]+\.(?:[cm]?[jt]sx?|css)$/.test(file))) process.exit(1);
+            '
+            mapfile -d "" -t files < /work/changed
+            pnpm format:check --no-error-on-unmatched-pattern -- "${files[@]}"
+            lintable=()
+            for file in "${files[@]}"; do
+              [[ "$file" != *.css ]] && lintable+=("$file")
+            done
+            if (( ${#lintable[@]} )); then
+              node scripts/run-oxlint.mjs --tsconfig config/tsconfig/oxlint.core.json "${lintable[@]}"
+            fi
+            pnpm tsgo:ui
+            pnpm tsgo:test:ui
+            pnpm --dir ui test "${tests[@]#ui/}" --maxWorkers=1
+          fi
+          bash -euo pipefail /proof.sh
+          SH
+          echo "::$stop_token::"
