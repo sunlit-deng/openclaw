@@ -11,6 +11,7 @@ import { getBlockedBindReason } from "../agents/sandbox/validate-sandbox-securit
 import { isToolAllowedByPolicies } from "../agents/tool-policy-match.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { describeBinding } from "../commands/agents.binding-format.js";
+import { detectMacCloudSyncedPath } from "../commands/doctor-state-storage-platform.js";
 import { mergeAccountConfig } from "../config/channel-account-config.js";
 import type { GatewayAuthConfig } from "../config/types.gateway.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -45,7 +46,8 @@ function isProbablySyncedPath(p: string): boolean {
     s.includes("dropbox") ||
     s.includes("google drive") ||
     s.includes("googledrive") ||
-    s.includes("onedrive")
+    s.includes("onedrive") ||
+    detectMacCloudSyncedPath(p) !== null
   );
 }
 
@@ -338,8 +340,8 @@ export function collectSyncedFolderFindings(params: {
       checkId: "fs.synced_dir",
       severity: "warn",
       title: "State/config path looks like a synced folder",
-      detail: `stateDir=${params.stateDir}, configPath=${params.configPath}. Synced folders (iCloud/Dropbox/OneDrive/Google Drive) can leak tokens and chat history onto other devices.`,
-      remediation: `Keep OPENCLAW_STATE_DIR on a local-only volume and re-run "${formatCliCommand("openclaw security audit --fix")}".`,
+      detail: `stateDir=${params.stateDir}, configPath=${params.configPath}. Synced folders (iCloud/Dropbox/OneDrive/Google Drive and other CloudStorage providers) can leak tokens and chat history onto other devices.`,
+      remediation: "Move the OpenClaw state and config paths off synced folders and onto a local-only volume.",
     });
   }
   return findings;

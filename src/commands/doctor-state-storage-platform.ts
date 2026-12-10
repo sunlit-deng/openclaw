@@ -240,17 +240,13 @@ function detectCloudSyncedStateDir<Storage extends string>(
   return match ? { path: resolvedStatePath, storage: match.storage } : null;
 }
 
-/** Detects macOS state directories under iCloud Drive or CloudStorage providers. */
-export function detectMacCloudSyncedStateDir(stateDir: string): {
+/** Detects paths under macOS iCloud Drive or CloudStorage provider roots. */
+export function detectMacCloudSyncedPath(stateDir: string): {
   path: string;
   storage: "iCloud Drive" | "CloudStorage provider";
 } | null {
-  if (process.platform !== "darwin") {
-    return null;
-  }
-
-  // Cloud-sync roots should always be anchored to the OS account home on macOS.
-  // OPENCLAW_HOME can relocate app data defaults, but iCloud/CloudStorage remain under the OS home.
+  // Anchor cloud-sync roots to the OS account home. Callers that need to inspect
+  // an explicit macOS path can use this matcher on any host.
   const homedir = os.homedir();
   return detectCloudSyncedStateDir(stateDir, [
     {
@@ -262,6 +258,17 @@ export function detectMacCloudSyncedStateDir(stateDir: string): {
       root: path.join(homedir, "Library", "CloudStorage"),
     },
   ]);
+}
+
+/** Detects macOS state directories under iCloud Drive or CloudStorage providers. */
+export function detectMacCloudSyncedStateDir(stateDir: string): {
+  path: string;
+  storage: "iCloud Drive" | "CloudStorage provider";
+} | null {
+  if (process.platform !== "darwin") {
+    return null;
+  }
+  return detectMacCloudSyncedPath(stateDir);
 }
 
 /** Detects Windows state directories under OneDrive sync roots. */
