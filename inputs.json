@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "ec6a4f28062389a43df7ab925c9785c766367fcf",
+  "base": "35cda6db4683aa87bb9263852217cab23d6cae72",
+  "tests": [
+    "src/shared/pid-alive.test.ts"
+  ],
+  "proofSha256": "fdf9d5179f1d5896884c89f841973fc913892307e07eb407580339b599f4f3c2"
+}
