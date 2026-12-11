@@ -15,6 +15,7 @@ import {
   setAgentRunAttemptTerminalFailure,
   type AgentRunAttemptFailureSource,
 } from "../../agent-run-terminal-outcome.js";
+import { waitForInFlightExec } from "../../bash-process-control.js";
 import { sanitizeCompactionReplayMessages } from "../../compaction-replay.js";
 import type { AgentMessage } from "../../runtime/index.js";
 import { withSessionManagerAppend } from "../../sessions/session-manager-append-admission.js";
@@ -258,6 +259,10 @@ export async function runEmbeddedAttemptSettledPhase(
       ...(deferCompletionHooksForSupersededRuntime ? { deferCompletionHooks: true } : {}),
       ...(beforeAgentFinalizeRevisionReason ? { beforeAgentFinalizeRevisionReason } : {}),
     });
+
+    if (attempt.oneShotCliRun && state.terminal.kind === "ok") {
+      await abortable(waitForInFlightExec(attempt.sessionKey?.trim() || attempt.sessionId));
+    }
 
     // Keep dedupe stable without exposing the run ID when note metadata is redacted.
     const imageFailureNoteKey =

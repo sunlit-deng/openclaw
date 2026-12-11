@@ -238,3 +238,137 @@ it(
     }
   },
 );
+
+it(
+  "agent --local applies its timeout while waiting for a yielded exec",
+  { timeout: 90_000 },
+  async () => {
+    const root = tempDirs.make("openclaw-local-exec-timeout-");
+    const fixture = createCliProcessFixture(root, {
+      TMPDIR: root,
+      NO_COLOR: "1",
+      OPENCLAW_DISABLE_BUNDLED_PLUGINS: undefined,
+    });
+    const release = path.join(root, "release");
+    const finished = path.join(root, "finished");
+    const command = nodeCommand(`const fs = require("node:fs");
+      const startedAt = Date.now();
+      const timer = setInterval(() => {
+        if (fs.existsSync(${JSON.stringify(release)}) || Date.now() - startedAt >= 20000) {
+          clearInterval(timer);
+          fs.writeFileSync(${JSON.stringify(finished)}, "done");
+          console.log("LOCAL_EXEC_TIMEOUT_FINISHED");
+        }
+      }, 100);`);
+    const message = "TIMEOUT-MEASUREMENT-sleep20";
+    let parentRequests = 0;
+    let finalReplyAt: number | undefined;
+    const server = await startOpenAiResponsesModelServer({
+      modelId: "gpt-5.2",
+      bindError: "timeout probe provider did not bind",
+      onRequest: async (request, response) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) {
+          chunks.push(Buffer.from(chunk));
+        }
+        const body = asRecord(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        if (body.stream === false) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(
+            JSON.stringify({
+              id: `resp_${randomUUID()}`,
+              object: "response",
+              status: "completed",
+              output: [
+                {
+                  type: "message",
+                  id: `msg_${randomUUID()}`,
+                  role: "assistant",
+                  status: "completed",
+                  content: [{ type: "output_text", text: "Timeout probe", annotations: [] }],
+                },
+              ],
+              usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+            }),
+          );
+          return;
+        }
+        const userInput = Array.isArray(body.input)
+          ? body.input.filter((entry) => asRecord(entry).role === "user")
+          : body.input;
+        const visible = JSON.stringify(userInput ?? "");
+        const reply = (text: string) =>
+          writeOpenAiResponsesText(response, {
+            text,
+            messageId: `msg_${randomUUID()}`,
+            responseId: `resp_${randomUUID()}`,
+          });
+        if (!visible.includes(message)) {
+          reply("metadata complete");
+          return;
+        }
+        parentRequests++;
+        if (parentRequests === 1) {
+          tool(
+            response,
+            `text(await exec({command:${JSON.stringify(command)},yieldMs:1,timeoutSeconds:30}));`,
+            false,
+          );
+        } else {
+          finalReplyAt = Date.now();
+          reply("timeout probe complete");
+        }
+      },
+    });
+    try {
+      const config = createOpenAiResponsesModelConfig({
+        baseUrl: server.baseUrl,
+        providerId: "openai",
+        modelId: "gpt-5.2",
+        reasoning: false,
+        toolProfile: "full",
+      });
+      config.plugins = { allow: ["openai", "memory-core"] };
+      config.agents = {
+        ...config.agents,
+        defaults: { ...config.agents?.defaults, workspace: path.join(root, "workspace") },
+        entries: { main: {} },
+      };
+      config.tools = { ...config.tools, exec: { mode: "full" }, codeMode: { enabled: true } };
+      await fixture.writeConfig(config);
+      const result = await runCliProcessChild({
+        env: fixture.env,
+        nodeArgs: [
+          "--import",
+          path.resolve("scripts/tsx.mjs"),
+          fileURLToPath(resolveRuntimeWorkerUrl(cliRecoveryEntrypoints.cli)),
+          "agent",
+          "--local",
+          "--agent",
+          "main",
+          "--session-id",
+          randomUUID(),
+          "--message",
+          message,
+          "--thinking",
+          "off",
+          "--timeout",
+          "10",
+          "--json",
+        ],
+        timeoutMs: 60_000,
+      });
+      if (finalReplyAt === undefined) {
+        throw new Error(`model final reply was not observed: ${result.stderr}`);
+      }
+      const finalWaitMs = Date.now() - finalReplyAt;
+      expect(result, result.stderr).toMatchObject({ signal: null });
+      expect(result.code, result.stderr).not.toBe(0);
+      expect(`${result.stdout}\n${result.stderr}`).toMatch(/timed out|timeout/iu);
+      expect(finalWaitMs).toBeLessThan(15_000);
+    } finally {
+      await fs.writeFile(release, "done");
+      await server.close();
+    }
+  },
+);
