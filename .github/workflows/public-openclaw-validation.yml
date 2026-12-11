@@ -1,5 +1,6 @@
 name: OpenClaw public focused validation
 on:
+  workflow_dispatch:
   push:
     branches: ['auto-pr-validation/**']
 permissions:
@@ -7,7 +8,7 @@ permissions:
 
 jobs:
   validate:
-    if: github.repository == 'sunlit-deng/openclaw'
+    if: github.repository == 'sunlit-deng/openclaw' && startsWith(github.ref, 'refs/heads/auto-pr-validation/')
     name: Validate (${{ matrix.side }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
