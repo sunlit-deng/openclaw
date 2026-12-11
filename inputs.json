@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "ab905e5aabc0bea6cf5b54540f29aa287640042f",
+  "base": "56697c993c50d5cce6635818507a767ff8be9f03",
+  "tests": [
+    "src/cli/agent-local-rpc-cleanup.process.test.ts"
+  ],
+  "proofSha256": "0c88bf5341f589a397bf150720b10b792f5566859484baf8708f1e9b9187cf0e"
+}
