@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "a589a651124a6eba98e3963b8d194d78047a728b",
+  "base": "fa7d1e46ac62f8df1c0e0868b0bf6a5783e5baa2",
+  "tests": [
+    "src/agents/tools/cron-tool.schema.test.ts",
+    "src/agents/tools/cron-tool.automation.test.ts"
+  ],
+  "proofSha256": "e0afb5606e4789bec81b76e30f0a4406b25cd78551b32cc6234136be16e8409f"
+}
