@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "4f210e611efb4d46b4a9bcd8ad2dcc6be1deb661",
+  "base": "4f96dd1644db005d0179204bddd302ff8158188d",
+  "tests": [
+    "src/skills/runtime/cron-snapshot.test.ts",
+    "src/skills/runtime/session-snapshot.integration.test.ts"
+  ],
+  "proofSha256": "69611a0a86ca390a8b538e211acf7221a211a58c01ff5fbebc1f03ea0995c533"
+}
