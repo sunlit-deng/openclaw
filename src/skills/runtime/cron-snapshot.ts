@@ -14,6 +14,7 @@ export async function resolveCronSkillsSnapshot(params: {
   agentId: string;
   existingSnapshot?: SkillSnapshot;
   librarySelections?: SkillSnapshot["librarySelections"];
+  hydrateExisting?: boolean;
   isFastTestEnv: boolean;
 }): Promise<SkillSnapshot> {
   if (params.isFastTestEnv) {
@@ -44,7 +45,7 @@ export async function resolveCronSkillsSnapshot(params: {
         }),
       }),
       watch: false,
-      hydrateExisting: false,
+      hydrateExisting: params.hydrateExisting ?? false,
     })
   ).snapshot;
 }

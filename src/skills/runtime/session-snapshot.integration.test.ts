@@ -3,6 +3,7 @@ import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { useAutoCleanupTempDirTracker } from "../../../test/helpers/temp-dir.js";
+import { resolveNodeExecEligibilityAsync } from "../../agents/exec-defaults.js";
 import { prepareEmbeddedSkills } from "../../agents/embedded-agent-runner/skill-runtime.js";
 import { prepareInstalledSkillCatalog } from "../../agents/installed-skill-runtime.js";
 import { registerAgentWorkspaceAccess } from "../../agents/workspace-access.js";
@@ -16,6 +17,7 @@ import {
   closeOpenClawAgentDatabasesForTest,
 } from "../../state/openclaw-agent-db.js";
 import { closeStateDatabaseForTest } from "../../test-utils/database-cleanup.js";
+import { resolveEffectiveAgentSkillFilter } from "../discovery/agent-filter.js";
 import { createSkillEntry } from "../loading/skill-entry-metadata.js";
 import { loadSkillRootRecords } from "../loading/skill-root-loader.js";
 import * as workspaceSkillLoader from "../loading/workspace-skill-loader.js";
@@ -23,6 +25,8 @@ import { buildSkillSnapshot } from "../loading/workspace-skill-prompt.js";
 import { readWorkspaceSkillSources } from "../loading/workspace-skill-source-reader.js";
 import { writeSkill } from "../test-support/e2e-test-helpers.js";
 import type { SkillSnapshot } from "../types.js";
+import { resolveCronSkillsSnapshot } from "./cron-snapshot.js";
+import { getRemoteSkillEligibility } from "./remote.js";
 import { bumpSkillsSnapshotVersion, getSkillsSnapshotVersion } from "./refresh-state.js";
 import * as skillsRefresh from "./refresh.js";
 import {
@@ -247,6 +251,45 @@ it("discovers newly installed dependencies for fresh sessions without rewriting 
   expect(hydrated.skillsSnapshot?.prompt).toBe(original.skillsSnapshot?.prompt);
   expect(names(hydrated.skillsSnapshot?.resolvedSkills)).toEqual(["visible"]);
   expect(names(params.catalog(hydrated.skillsSnapshot))).toEqual(["visible"]);
+});
+
+it("restores the saved skill catalog for an opted-in hook continuation", async () => {
+  const params = await fixture();
+  onTestFinished(bindWorkspace(params.workspaceDir));
+  const nodeSkills = await resolveNodeExecEligibilityAsync({
+    cfg: params.config,
+    agentId: "main",
+  });
+  const eligibility = {
+    nodeSkills,
+    remote: getRemoteSkillEligibility({ advertiseExecNode: nodeSkills.canExec }),
+  };
+  const original = await buildSkillSnapshot(params.workspaceDir, {
+    config: params.config,
+    agentId: "main",
+    skillFilter: resolveEffectiveAgentSkillFilter(params.config, "main"),
+    eligibility,
+    snapshotVersion: getSkillsSnapshotVersion(params.workspaceDir),
+  });
+  const saved = expectDefined(persist(original), "persisted snapshot");
+  expect(saved.resolvedSkills).toBeUndefined();
+  expect(saved.discoverySkills).toBeUndefined();
+
+  const resolveCronSnapshot = (hydrateExisting: boolean) =>
+    resolveCronSkillsSnapshot({
+      workspaceDir: params.workspaceDir,
+      config: params.config,
+      agentId: "main",
+      existingSnapshot: saved,
+      hydrateExisting,
+      isFastTestEnv: false,
+    });
+  const scheduled = await resolveCronSnapshot(false);
+  expect(params.catalog(scheduled)).toEqual([]);
+
+  const hook = await resolveCronSnapshot(true);
+  expect(names(params.catalog(hook))).toEqual(names(params.catalog(original)));
+  expect(resolution(hook)).toEqual(resolution(original));
 });
 
 it.each([

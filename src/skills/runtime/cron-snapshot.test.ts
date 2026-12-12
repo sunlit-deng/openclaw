@@ -63,4 +63,20 @@ describe("resolveCronSkillsSnapshot", () => {
     expect(snapshotOptions?.hydrateExisting).toBe(false);
     expect(result).toEqual({ prompt: "fresh", skills: [] });
   });
+
+  it("hydrates an existing snapshot when the caller explicitly opts in", async () => {
+    await resolveCronSkillsSnapshot({
+      workspaceDir: "/tmp/workspace",
+      config: {} as never,
+      agentId: "writer",
+      existingSnapshot: { prompt: "saved", skills: [], version: 0 },
+      hydrateExisting: true,
+      isFastTestEnv: false,
+    });
+
+    const snapshotOptions = resolveReusableWorkspaceSkillSnapshotMock.mock.calls[0]?.[0] as
+      | { hydrateExisting?: boolean }
+      | undefined;
+    expect(snapshotOptions?.hydrateExisting).toBe(true);
+  });
 });

@@ -540,6 +540,10 @@ export async function resolveCronRunPreparation(params: CronRunPreparationParams
           agentId,
           existingSnapshot: cronSession.sessionEntry.skillsSnapshot,
           librarySelections: cronSession.sessionEntry.skillLibrarySelections,
+          // Webhook continuations reuse a user's session; scheduled runs keep their
+          // existing restriction against restoring the runtime skill catalog.
+          hydrateExisting:
+            input.trigger === "event" && input.executionIdentity?.ingress.kind === "webhook",
           isFastTestEnv: params.isFastTestEnv,
         });
         if (!params.isFastTestEnv && skillsSnapshot !== cronSession.sessionEntry.skillsSnapshot) {
