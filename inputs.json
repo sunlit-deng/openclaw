@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "2bbc25b3cb359277f693695ca33ffae957f91571",
+  "base": "ff7a095150bb35315374942fde9e6d94b443f121",
+  "tests": [
+    "src/shared/pid-alive.test.ts",
+    "src/process/supervisor/service-child-group-ownership.test.ts",
+    "src/infra/openclaw-process-census.test.ts",
+    "src/infra/temp-artifact-cleanup.test.ts"
+  ],
+  "proofSha256": "fdf9d5179f1d5896884c89f841973fc913892307e07eb407580339b599f4f3c2"
+}
