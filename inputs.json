@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "targeted-ui",
+  "head": "35a496258729015f4b3598bc8678b658d4ba845b",
+  "base": "29841b5614cfe8973167dc80c1917c8dc4938e91",
+  "tests": [
+    "ui/src/pages/cron/view-run-history.test.ts"
+  ],
+  "proofSha256": "403e301a763900d00866b6e6803899ae3f61ddb1050f3c61cc1ad061dc900acd"
+}
