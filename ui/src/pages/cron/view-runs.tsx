@@ -663,6 +663,10 @@ function Run(props: {
         formatDurationHuman(props.entry.durationMs, t("common.na")))
       : null;
   const error = () => formatUiExternalText(props.entry.error);
+  const visibleError = () => {
+    const text = error();
+    return text === flattenMarkdownToPlainText(summary() ?? "") ? "" : text;
+  };
   // Older history copied the run error into the delivery error; show each error once.
   const deliveryError = () => {
     const text = formatUiExternalText(props.entry.deliveryError);
@@ -757,7 +761,7 @@ function Run(props: {
           </Show>
         )}
       </Show>
-      <Show when={error()}>
+      <Show when={visibleError()}>
         {(message) => (
           <div class="cron-run-entry__body">
             <RunError error={message()} />

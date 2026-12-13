@@ -21,6 +21,50 @@ function entryText(entry: Element | undefined, part: string) {
 }
 
 describe("cron view run history", () => {
+  it("shows a matching failed-run summary and error once while keeping distinct and standalone errors", async () => {
+    const repeatedMessage = "The report source is unavailable.";
+    const container = await renderView(
+      {
+        runs: [
+          createRun({
+            ts: 3,
+            status: "error",
+            completionStatus: "failed",
+            summary: repeatedMessage,
+            error: repeatedMessage,
+          }),
+          createRun({
+            ts: 2,
+            status: "error",
+            completionStatus: "failed",
+            summary: "The report is incomplete.",
+            error: "One source could not be read.",
+          }),
+          createRun({
+            ts: 1,
+            status: "error",
+            completionStatus: "failed",
+            error: "The automation failed before producing a summary.",
+          }),
+        ],
+      },
+      "job",
+    );
+    const [matching, distinct, standalone] = container.querySelectorAll(".cron-run-entry");
+
+    expect(entryText(matching, "summary")).toBe(repeatedMessage);
+    expect(matching?.querySelector(".cron-run-entry__error")).toBeNull();
+    expect(matching?.textContent?.split(repeatedMessage)).toHaveLength(2);
+
+    expect(entryText(distinct, "summary")).toContain("The report is incomplete.");
+    expect(entryText(distinct, "error")).toContain("One source could not be read.");
+
+    expect(entryText(standalone, "summary")).toBeUndefined();
+    expect(entryText(standalone, "error")).toContain(
+      "The automation failed before producing a summary.",
+    );
+  });
+
   it("shows each recorded task outcome without borrowing the job's retained blocker", async () => {
     const cases: Array<[NonNullable<CronRunLogEntry["result"]>, string, string]> = [
       [{ outcome: "blocked", summary: "Source access required" }, "Blocked", "muted"],
