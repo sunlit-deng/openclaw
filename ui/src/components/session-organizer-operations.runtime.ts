@@ -8,9 +8,12 @@ import { isArchivedSessionLabelInUseError } from "../lib/gateway-errors.ts";
 import { readSessionMethodAccess } from "../lib/session-method-access.ts";
 import type { SessionOwnerOption } from "../lib/session-owner.ts";
 import { resolveSessionRenamePatch } from "../lib/session-rename.ts";
-import { scopedAgentParamsForSession } from "../lib/sessions/navigation.ts";
 import { sessionDeleteConfirmationMessage } from "../lib/sessions/session-delete-confirmation.ts";
-import { isSubagentSessionKey, resolveUiSessionRowAgentId } from "../lib/sessions/session-key.ts";
+import {
+  isRedundantAcpSessionOwner,
+  isSubagentSessionKey,
+  resolveUiSessionRowAgentId,
+} from "../lib/sessions/session-key.ts";
 import {
   formatPreservedWorktreeConfirmation,
   formatPreservedWorktreesNotice,
@@ -46,6 +49,14 @@ import {
 registerSessionOrganizationEnglish();
 
 registerNewSessionSetupEnglish();
+
+function sessionDeleteOwnerParams(
+  session: Pick<SidebarRecentSession, "key" | "agentId">,
+  fallbackAgentId: string,
+): { agentId?: string } {
+  const agentId = resolveUiSessionRowAgentId(session, fallbackAgentId);
+  return isRedundantAcpSessionOwner(session.key, agentId) ? {} : { agentId };
+}
 
 export type { SessionActionHost, SessionActionRow } from "./session-organizer-batch-mutations.ts";
 export {
@@ -129,13 +140,9 @@ export async function deleteSessionsBatch(
   if (!confirmed) {
     return;
   }
-  const sessionScope = {
-    assistantAgentId: scope.selectedAgentId,
-    hello: scope.gateway.snapshot.hello,
-  };
   const requests = rows.map((row) => ({
     key: row.key,
-    ...scopedAgentParamsForSession(sessionScope, row.key),
+    ...sessionDeleteOwnerParams(row, scope.selectedAgentId),
     deleteTranscript: true,
     ...(row.sessionId ? { expectedSessionId: row.sessionId } : {}),
     ...(row.archived === true ? { archivedOnly: true } : {}),
@@ -598,13 +605,7 @@ export async function deleteSession(
   }
   const agentId = resolveUiSessionRowAgentId(session, scope.selectedAgentId);
   const deleteParams = {
-    ...scopedAgentParamsForSession(
-      {
-        assistantAgentId: scope.selectedAgentId,
-        hello: scope.gateway.snapshot.hello,
-      },
-      session.key,
-    ),
+    ...sessionDeleteOwnerParams(session, scope.selectedAgentId),
     deleteTranscript: true,
     ...(session.sessionId ? { expectedSessionId: session.sessionId } : {}),
     ...(session.archived === true ? { archivedOnly: true } : {}),
