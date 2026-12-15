@@ -12,6 +12,58 @@ import {
 import { loadChatHistory } from "./chat-history.ts";
 import { makeChatHost, requestCalls } from "./chat-host.test-support.ts";
 
+it("keeps bundled initial history for an ACP key while the agent roster is not loaded", async () => {
+  const key = "agent:acp-unlisted:acp:00000000-0000-4000-8000-000000000001";
+  const state = makeChatHost({
+    sessionKey: key,
+    agentsList: null,
+    requestHandlers: {
+      "sessions.messages.subscribe": () => ({ key, agentId: "acp-unlisted" }),
+    },
+  });
+
+  await expect(
+    syncSelectedSessionMessageSubscription(state, { initialHistory: true }),
+  ).resolves.toBe(true);
+
+  expect(requestCalls(state.request, "sessions.messages.subscribe")[0]?.[1]).toMatchObject({
+    key,
+    initialHistory: expect.any(Object),
+  });
+  disposeSelectedSessionMessageSubscription(state);
+});
+
+it("loads ACP history separately when a loaded roster excludes its owner", async () => {
+  const key = "agent:acp-unlisted:acp:00000000-0000-4000-8000-000000000001";
+  const messages = [{ role: "assistant", content: "Retained ACP transcript" }];
+  const state = makeChatHost({
+    sessionKey: key,
+    agentsList: { agents: [{ id: "main" }] },
+    requestHandlers: {
+      "sessions.messages.subscribe": (params: { initialHistory?: unknown }) => {
+        expect(params).not.toHaveProperty("initialHistory");
+        return { key, agentId: "acp-unlisted" };
+      },
+      "chat.startup": (params: { sessionKey: string; agentId?: string }) => {
+        expect(params).toMatchObject({ sessionKey: key });
+        expect(params).not.toHaveProperty("agentId");
+        return { messages };
+      },
+    },
+  });
+  onTestFinished(() => state.sessions.dispose());
+
+  await expect(
+    syncSelectedSessionMessageSubscription(state, { initialHistory: true }),
+  ).resolves.toBe(true);
+  await vi.waitFor(() => {
+    expect(getChatHistoryLoadState(state).phase).toBe("committed");
+  });
+
+  expect(requestCalls(state.request, "chat.startup")).toHaveLength(1);
+  expect(state.chatMessages).toEqual(messages);
+});
+
 it.each<[string, boolean]>([
   ["timeout", true],
   ["session changed", true],
