@@ -264,9 +264,10 @@ function cachedCompressedControlUiHtml(
   encoding: ControlUiContentEncoding,
   maxCachedBodyBytes = Number.POSITIVE_INFINITY,
   cache = controlUiHtmlCompressionCache,
-): Promise<Buffer> {
+  reuseOnly = false,
+): Promise<Buffer | undefined> {
   if (Buffer.byteLength(body, "utf8") > maxCachedBodyBytes) {
-    return compressControlUiHtml(body, encoding);
+    return reuseOnly ? Promise.resolve(undefined) : compressControlUiHtml(body, encoding);
   }
   const key = `${encoding}\0${body}`;
   const cached = cache.get(key);
@@ -274,6 +275,9 @@ function cachedCompressedControlUiHtml(
     cache.delete(key);
     cache.set(key, cached);
     return cached;
+  }
+  if (reuseOnly) {
+    return Promise.resolve(undefined);
   }
 
   // Share in-flight encodes and keep this cache bounded by entries. Callers
@@ -319,6 +323,7 @@ export async function sendControlUiHtmlBody(
     ingressCheck?: "current" | "cancellation-only";
     maxCachedBodyBytes?: number;
     compressionCache?: Map<string, Promise<Buffer>>;
+    cacheCompressedBody?: boolean;
   } = {},
 ) {
   const encoding = resolveControlUiHtmlEncoding(req);
@@ -368,23 +373,45 @@ export async function sendControlUiHtmlBody(
     return;
   }
 
-  let encoded: string | Buffer;
+  let encoded: string | Buffer | undefined;
   try {
-    encoded =
-      encoding === "identity"
-        ? body
-        : await cachedCompressedControlUiHtml(
-            body,
-            encoding,
-            options.maxCachedBodyBytes,
-            options.compressionCache,
-          );
+    if (encoding === "identity") {
+      encoded = body;
+    } else if (options.head) {
+      encoded =
+        options.cacheCompressedBody === false
+          ? undefined
+          : await cachedCompressedControlUiHtml(
+              body,
+              encoding,
+              options.maxCachedBodyBytes,
+              options.compressionCache,
+              true,
+            );
+    } else if (options.cacheCompressedBody === false) {
+      encoded = await compressControlUiHtml(body, encoding);
+    } else {
+      encoded = await cachedCompressedControlUiHtml(
+        body,
+        encoding,
+        options.maxCachedBodyBytes,
+        options.compressionCache,
+      );
+    }
   } catch (error) {
     res.removeHeader("Content-Encoding");
     res.removeHeader("ETag");
     res.removeHeader("Content-Length");
     res.setHeader("Cache-Control", "no-store");
     throw error;
+  }
+  if (encoded === undefined) {
+    if (!assertCurrent()) {
+      return;
+    }
+    res.removeHeader("Content-Length");
+    res.end();
+    return;
   }
   if (!assertCurrent()) {
     return;
