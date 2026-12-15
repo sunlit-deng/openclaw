@@ -22,6 +22,7 @@ import { sessionObserverScopeKey } from "./session-observer-model.js";
 const BOARD_WIDGET_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // Widget HTML may be up to 10 MiB; cache only bodies up to 1 MiB.
 const BOARD_WIDGET_HTML_COMPRESSION_CACHE_MAX_BYTES = 1024 * 1024;
+const boardWidgetHtmlCompressionCache = new Map<string, Promise<Buffer>>();
 
 type BoardHttpOptions = {
   resolveGatewayContext?: GatewayContextResolver;
@@ -109,6 +110,7 @@ export async function handleBoardHttpRequest(
           head: req.method === "HEAD",
           ingressCheck: "cancellation-only",
           maxCachedBodyBytes: BOARD_WIDGET_HTML_COMPRESSION_CACHE_MAX_BYTES,
+          compressionCache: boardWidgetHtmlCompressionCache,
         });
         return true;
       },
