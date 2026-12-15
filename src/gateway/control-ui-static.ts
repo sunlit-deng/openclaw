@@ -306,10 +306,10 @@ export function respondControlUiAssetsUnavailable(res: ServerResponse, root?: Co
   respondPlainText(res, 503, message);
 }
 
-export function respondControlUiNotAcceptable(res: ServerResponse) {
+export function respondControlUiNotAcceptable(res: ServerResponse, message = "Not Acceptable") {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Vary", "Accept-Encoding");
-  respondPlainText(res, 406, "Not Acceptable");
+  respondPlainText(res, 406, message);
 }
 
 export async function sendControlUiHtmlBody(
@@ -324,16 +324,18 @@ export async function sendControlUiHtmlBody(
     maxCachedBodyBytes?: number;
     compressionCache?: Map<string, Promise<Buffer>>;
     cacheCompressedBody?: boolean;
+    etag?: string;
+    notAcceptableMessage?: string;
   } = {},
 ) {
   const encoding = resolveControlUiHtmlEncoding(req);
   if (encoding === "not-acceptable") {
-    respondControlUiNotAcceptable(res);
+    respondControlUiNotAcceptable(res, options.notAcceptableMessage);
     return;
   }
   setControlUiEncodingHeaders(res, "index.html", encoding);
   const etag = options.conditional
-    ? `W/"${createHash("sha256").update(body, "utf8").digest("base64url")}"`
+    ? (options.etag ?? `W/"${createHash("sha256").update(body, "utf8").digest("base64url")}"`)
     : undefined;
   if (etag) {
     res.setHeader("ETag", etag);
