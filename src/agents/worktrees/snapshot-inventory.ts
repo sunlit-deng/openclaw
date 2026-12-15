@@ -36,6 +36,7 @@ type SnapshotInput = GitWorktreeOperations["worktree.snapshot"]["input"];
 type SnapshotInventory = {
   head: string;
   headPaths?: GitTreePath[];
+  index: GitIndexPath[];
   paths: Map<string, Buffer>;
   changed: Set<string>;
 };
@@ -166,9 +167,7 @@ async function hasGitlinkCheckoutContents(
   for (let offset = 0; offset < gitlinks.length; offset += 64) {
     const batch = gitlinks.slice(offset, offset + 64);
     const stats = await Promise.allSettled(
-      batch.map((entry) =>
-        rawPathStat(checkoutPathFromGitBytes(checkoutPath, entry.path)),
-      ),
+      batch.map((entry) => rawPathStat(checkoutPathFromGitBytes(checkoutPath, entry.path))),
     );
     for (const [batchIndex, result] of stats.entries()) {
       if (result.status === "rejected") {
@@ -331,7 +330,7 @@ async function collectSnapshotInventory(input: SnapshotInput): Promise<SnapshotI
     if (input.provisionedPaths.length > 0) {
       assertNoProvisionedTreePaths(index, input.provisionedPaths);
     }
-    return { head, paths, changed: new Set() };
+    return { head, index, paths, changed: new Set() };
   }
   const headPaths = parseGitTreePaths(
     await requireGitBuffer(input.checkoutPath, ["ls-tree", "-r", "-z", head]),
@@ -389,7 +388,7 @@ async function collectSnapshotInventory(input: SnapshotInput): Promise<SnapshotI
       changed.add(gitPathKey(entry));
     }
   }
-  return { head, headPaths, paths, changed };
+  return { head, headPaths, index, paths, changed };
 }
 
 const snapshotIndexArgs = [
@@ -481,6 +480,26 @@ async function prepareSnapshotIndex(
       {
         env: indexEnv,
       },
+    );
+  }
+  const changedGitlinks = inventory.index.filter(
+    (entry) =>
+      entry.mode === "160000" && entry.stage === 0 && inventory.changed.has(gitPathKey(entry.path)),
+  );
+  if (changedGitlinks.length > 0) {
+    const indexInfo = Buffer.concat(
+      changedGitlinks.map((entry) =>
+        Buffer.concat([
+          Buffer.from(`${entry.mode} ${entry.oid} ${entry.stage}\t`),
+          entry.path,
+          Buffer.from([0]),
+        ]),
+      ),
+    );
+    await requireGit(
+      input.checkoutPath,
+      [...snapshotIndexArgs, "update-index", "--add", "--index-info", "-z"],
+      { env: indexEnv, input: indexInfo },
     );
   }
   return { paths, changed: paths.length > 0 };
