@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "targeted-ui",
+  "head": "1546f9a218bc8f9827d2a0833196d6ab326fc2a9",
+  "base": "b7d571e55a6b2a283ae88dbf0465d957a7f274ae",
+  "tests": [
+    "ui/src/pages/chat/chat-pane-parent-session.test.ts",
+    "ui/src/e2e/chat-header-session-lineage.e2e.test.ts"
+  ],
+  "proofSha256": "d4f14265d0de6cae2ee998ed85303e71206211a6610adad0c4bea2362b456ce4"
+}
