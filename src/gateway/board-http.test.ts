@@ -248,19 +248,21 @@ describe("board widget HTTP", () => {
     expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 2);
   });
 
-  it("does not encode a cold compressed HEAD response", async () => {
+  it("does not recompress large cold compressed HEAD responses", async () => {
     const name = "cold-head-widget";
-    await putHtml(name, "<main>cold compressed HEAD</main>");
+    await putHtml(name, `<main>${"x".repeat(1024 * 1024 + 1)}</main>`);
     const ticket = await ticketFor(name);
     const gzipCalls = vi.mocked(gzip);
     const initialCalls = gzipCalls.mock.calls.length;
 
-    const response = await requestRaw(name, { ticket, method: "HEAD", acceptEncoding: "gzip" });
+    for (let requestIndex = 0; requestIndex < 2; requestIndex += 1) {
+      const response = await requestRaw(name, { ticket, method: "HEAD", acceptEncoding: "gzip" });
 
-    expect(response.status).toBe(200);
-    expect(response.headers["content-encoding"]).toBe("gzip");
-    expect(response.headers["content-length"]).toBeUndefined();
-    expect(response.body).toHaveLength(0);
+      expect(response.status).toBe(200);
+      expect(response.headers["content-encoding"]).toBe("gzip");
+      expect(response.headers["content-length"]).toBeUndefined();
+      expect(response.body).toHaveLength(0);
+    }
     expect(gzipCalls).toHaveBeenCalledTimes(initialCalls);
   });
 
