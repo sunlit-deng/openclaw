@@ -22,9 +22,9 @@ import {
   createTestBoardStore,
   closeBoardDatabases,
 } from "../boards/board-store.test-support.js";
-import { sendControlUiHtmlBody } from "./control-ui-static.js";
 import { handleBoardHttpRequest } from "./board-http.js";
 import { BOARD_VIEW_TICKET_TTL_MS, createBoardViewTicket } from "./board-view-ticket.js";
+import { sendControlUiHtmlBody } from "./control-ui-static.js";
 import { markGatewayIngressTransport } from "./ingress-attribution.js";
 import { createRemoteControlUiIngressTestContext } from "./remote-control-ui.test-support.js";
 import type { GatewayRequestContext } from "./server-methods/types.js";
@@ -206,9 +206,9 @@ describe("board widget HTTP", () => {
     expect(gunzipSync(await compressControlUiIndex(index)).toString("utf8")).toBe(index);
     expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 1);
 
-    for (let index = 0; index < 4; index += 1) {
-      const name = `compression-cache-${index}`;
-      const html = `<main>saved widget ${index}</main>`;
+    for (let widgetIndex = 0; widgetIndex < 4; widgetIndex += 1) {
+      const name = `compression-cache-${widgetIndex}`;
+      const html = `<main>saved widget ${widgetIndex}</main>`;
       await putHtml(name, html);
       const ticket = await ticketFor(name);
       const response = await requestRaw(name, { ticket, acceptEncoding: "gzip" });
