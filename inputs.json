@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "changed",
+  "head": "8f56ebfc3f6cdc9e8f13504ca61a2177dfdde046",
+  "base": "9ec9d1fe933bb645629fa67b962643c6ac771481",
+  "tests": [
+    "src/agents/worktrees/service.gitlink-gc.test.ts"
+  ],
+  "proofSha256": "7d0905e2fb6d5c35e8f8a7606810c8f32810097f8cdbefa715623e479ae07b3d"
+}
