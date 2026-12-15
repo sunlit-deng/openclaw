@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "profile": "changed",
+  "head": "5cdd068d7f9173cf4c00266b614d42665384d955",
+  "base": "0938a72878174b374f528cf3aadc3b1bfa82ac83",
+  "tests": [
+    "src/agents/embedded-agent-runner/run/terminal-resolution.test.ts",
+    "src/cron/isolated-agent/run.meta-error-status.test.ts",
+    "src/cron/service.failure-repair.test.ts",
+    "src/cron/isolated-agent/run.terminal-error-identity.test.ts"
+  ],
+  "proofSha256": "f287d3268ffc7c9de9faf9489634ab5764d6b6d4c3cf5b403756295a2e0bd815"
+}
