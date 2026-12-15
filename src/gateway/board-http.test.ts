@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import {
   createServer,
@@ -32,6 +33,11 @@ import type { GatewayRequestContext } from "./server-methods/types.js";
 vi.mock("node:zlib", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:zlib")>();
   return { ...actual, gzip: vi.fn(actual.gzip) };
+});
+
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return { ...actual, createHash: vi.fn(actual.createHash) };
 });
 
 const stateDir = mkdtempSync(path.join(tmpdir(), "openclaw-board-http-"));
@@ -221,6 +227,45 @@ describe("board widget HTTP", () => {
 
     expect(gunzipSync(await compressControlUiIndex(index)).toString("utf8")).toBe(index);
     expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 5);
+  });
+
+  it("uses the stored widget digest for conditional responses", async () => {
+    const ticket = await ticketFor("status");
+    const document = await readBoardHtml(store, mainSession, "status");
+    expect(document).toBeDefined();
+    if (!document) {
+      throw new Error("missing HTML widget: status");
+    }
+    const etag = `W/"${Buffer.from(document.sha256, "hex").toString("base64url")}"`;
+    const hash = vi.mocked(createHash);
+    hash.mockClear();
+
+    const response = await requestRaw("status", {
+      ticket,
+      acceptEncoding: "gzip",
+      ifNoneMatch: etag,
+    });
+
+    expect(response.status).toBe(304);
+    expect(response.headers.etag).toBe(etag);
+    expect(response.body).toHaveLength(0);
+    expect(hash).not.toHaveBeenCalled();
+  });
+
+  it("explains accepted encodings when refusing a widget request", async () => {
+    const ticket = await ticketFor("status");
+
+    const response = await requestRaw("status", {
+      ticket,
+      acceptEncoding: "gzip;q=0, br;q=0, identity;q=0",
+    });
+
+    expect(response.status).toBe(406);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.headers.vary?.toString().toLowerCase()).toContain("accept-encoding");
+    expect(response.body.toString("utf8")).toBe(
+      "Not Acceptable. Supported encodings are gzip, Brotli (br), and identity.",
+    );
   });
 
   it("does not cache compressed Incognito widget HTML", async () => {
