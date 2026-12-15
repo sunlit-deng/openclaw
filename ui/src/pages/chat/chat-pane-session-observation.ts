@@ -14,6 +14,7 @@ import type {
 import {
   areUiSessionKeysEquivalent,
   buildAgentMainSessionKey,
+  isSubagentSessionKey,
   isUiSelectedGlobalSessionKey,
   resolveUiConfiguredMainKey,
   parseAgentSessionKey,
@@ -140,6 +141,9 @@ export abstract class ChatPaneSessionObservation extends ChatPaneSessionCreation
   }
 
   protected displayedParentSession(row: GatewaySessionRow | undefined) {
+    if (row?.sidebarRoot === true && !isSubagentSessionKey(row.key)) {
+      return null;
+    }
     const parent = this.observedParentSessionRow();
     const current = resolveChatPaneParentSession(row, parent ? [parent] : []);
     if (current || this.parentSessionObservation?.observation?.hasObserved) {
