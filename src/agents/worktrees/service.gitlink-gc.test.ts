@@ -58,6 +58,7 @@ async function addGitlink(root: string, repo: string) {
   );
   await git(repo, "commit", "-m", "add gitlink");
   await git(repo, "push", "origin", "main");
+  return { submoduleSource, gitlinkOid };
 }
 
 it("preserves gitlink data and retries GC once its checkout is empty", async () => {
@@ -83,6 +84,33 @@ it("preserves gitlink data and retries GC once its checkout is empty", async () 
   expect((await git(record!.path, "status", "--short")).trim()).toBe("");
   const emptyRetry = await makeService(env).gc({ retryDeferred: true });
   expect(emptyRetry.removed, JSON.stringify(emptyRetry)).toEqual([record!.id]);
+});
+
+it("preserves a staged gitlink update when removing an empty checkout", async () => {
+  const { root, repo, env, materialize } = await fixture();
+  const { submoduleSource } = await addGitlink(root, repo);
+  const [record] = await materialize(["gitlink-staged-update"]);
+  const gitlinkPath = path.join(record!.path, "projects/horizon-base");
+  await fs.writeFile(path.join(submoduleSource, "README.md"), "nested update\n");
+  await git(submoduleSource, "add", "README.md");
+  await git(submoduleSource, "commit", "-m", "update");
+  const updatedGitlinkOid = (await git(submoduleSource, "rev-parse", "HEAD")).trim();
+  await fs.rm(gitlinkPath, { recursive: true, force: true });
+  await fs.mkdir(gitlinkPath, { recursive: true });
+  await git(
+    record!.path,
+    "update-index",
+    "--add",
+    "--cacheinfo",
+    `160000,${updatedGitlinkOid},projects/horizon-base`,
+  );
+
+  await makeService(env).remove({ id: record!.id, reason: "archive" });
+  const restored = await makeService(env).restore({ id: record!.id });
+
+  expect(await git(restored.path, "ls-files", "--stage", "--", "projects/horizon-base")).toContain(
+    updatedGitlinkOid,
+  );
 });
 
 it("preserves a materialized nested Git checkout at a gitlink", async () => {
