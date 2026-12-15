@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { resolveBunGlobalInstallOwner } from "./detect-package-manager.js";
 import { ignoreMissingPath } from "./errno.js";
 import {
   GIT_RELEASE_LAUNCHER,
@@ -28,12 +29,20 @@ export async function resolveServingNpmFrontend(
     return undefined;
   }
   const layout = await probeNpmGlobalPrefix(runCommand, timeoutMs);
-  if (!layout) {
+  const expectedLauncher = path.join(slot.prefix, GIT_RELEASE_LAUNCHER);
+  if (layout) {
+    const frontend = path.join(layout.globalRoot, "openclaw");
+    if ((await readPackageForwardingLauncher(frontend)) === expectedLauncher) {
+      return frontend;
+    }
+  }
+
+  // Bun-only global launchers are currently supported only on macOS and Linux.
+  if (process.platform !== "darwin" && process.platform !== "linux") {
     return undefined;
   }
-  const frontend = path.join(layout.globalRoot, "openclaw");
-  return (await readPackageForwardingLauncher(frontend)) ===
-    path.join(slot.prefix, GIT_RELEASE_LAUNCHER)
-    ? frontend
+  const bunFrontend = path.join(resolveBunGlobalInstallOwner().globalRoot, "openclaw");
+  return (await readPackageForwardingLauncher(bunFrontend)) === expectedLauncher
+    ? bunFrontend
     : undefined;
 }

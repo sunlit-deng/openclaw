@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { UpdateImmutableInstall } from "../../packages/gateway-protocol/src/schema/config.js";
 import { runCommandWithTimeout } from "../process/exec.js";
-import { detectPackageManager } from "./detect-package-manager.js";
+import { detectPackageManager, resolveBunGlobalInstallOwner } from "./detect-package-manager.js";
 import { isMissingPathError } from "./errno.js";
 import { createGitCommandError, executeGitCommand } from "./git-exec.js";
 import { readInstallOwner, type InstallOwner } from "./install-owner.js";
@@ -661,7 +661,9 @@ export async function checkUpdateStatus(params: {
       return undefined;
     });
     packageManager = frontend
-      ? "npm"
+      ? resolveBunGlobalInstallOwner(frontend)
+        ? "bun"
+        : "npm"
       : ((await detectGlobalInstallManagerForRoot(runCommand, root, timeoutMs)) ?? "unknown");
   }
   params.signal?.throwIfAborted();

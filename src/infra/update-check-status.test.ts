@@ -7,7 +7,13 @@ import * as processExec from "../process/exec.js";
 import { withTestDir } from "../test-helpers/temp-dir.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { resolveVersionFromModuleUrl } from "../version.js";
+import {
+  GIT_RELEASE_LAUNCHER,
+  gitReleaseSlot,
+  resolveGitReleasePrefix,
+} from "./git-release-paths.js";
 import { checkUpdateStatus, resolveUpdateInstallKind } from "./update-check.js";
+import { resolveServingNpmFrontend } from "./update-npm-frontend.js";
 import { verifyGitUpdateRecovery } from "./update-git-runtime.js";
 
 const runCommandWithTimeout = processExec.runCommandWithTimeout;
@@ -411,6 +417,67 @@ it.for([
     });
   });
 });
+
+it.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+  "retains Bun ownership for a managed release after updating",
+  async ({ base }) => {
+    const stateDir = path.join(base, "state");
+    const bunInstall = path.join(base, "bun");
+    const npmPrefix = path.join(base, "npm");
+    const runCommand = async (
+      argv: string[],
+      options: Parameters<typeof runCommandWithTimeout>[1],
+    ) => {
+      if (argv.includes("prefix") && argv.includes("-g")) {
+        return { code: 0, stdout: npmPrefix, stderr: "" };
+      }
+      return runCommandWithTimeout(argv, options);
+    };
+
+    await withEnvAsync({ OPENCLAW_STATE_DIR: stateDir, BUN_INSTALL: bunInstall }, async () => {
+      const releasePrefix = resolveGitReleasePrefix();
+      const slot = gitReleaseSlot(releasePrefix);
+      const releaseRoot = path.join(releasePrefix, "releases", "bun-fixture", "openclaw");
+      const launcher = path.join(releasePrefix, GIT_RELEASE_LAUNCHER);
+      const bunFrontend = path.join(
+        bunInstall,
+        "install",
+        "global",
+        "node_modules",
+        "openclaw",
+      );
+
+      await fs.mkdir(releaseRoot, { recursive: true });
+      await fs.mkdir(path.dirname(slot), { recursive: true });
+      await fs.mkdir(bunFrontend, { recursive: true });
+      await fs.mkdir(path.join(base, "npm", "lib", "node_modules"), { recursive: true });
+      await writeJson(path.join(releaseRoot, "package.json"), { name: "openclaw" });
+      await fs.writeFile(launcher, "// forwarding launcher fixture\n");
+      await fs.symlink(releaseRoot, slot, "dir");
+      await fs.writeFile(path.join(bunFrontend, ".openclaw-launcher"), launcher);
+
+      const commandSpy = vi
+        .spyOn(processExec, "runCommandWithTimeout")
+        .mockImplementation(async (argv, options) => {
+          if (argv.includes("prefix") && argv.includes("-g")) {
+            return { code: 0, stdout: npmPrefix, stderr: "" };
+          }
+          return runCommandWithTimeout(argv, options);
+        });
+
+      const status = await inspectStatus(slot, { fetchGit: false, timeoutMs: 1000 });
+      expect(status).toMatchObject({ installKind: "package", packageManager: "bun" });
+      await expect(resolveServingNpmFrontend(slot, 1000, runCommand)).resolves.toBe(bunFrontend);
+
+      await fs.writeFile(
+        path.join(bunFrontend, ".openclaw-launcher"),
+        path.join(base, "wrong-launcher"),
+      );
+      await expect(resolveServingNpmFrontend(slot, 1000, runCommand)).resolves.toBeUndefined();
+      commandSpy.mockRestore();
+    });
+  },
+);
 
 it("reports a missing dependency marker and accepts an older valid marker", async ({ base }) => {
   const globalProject = path.join(base, "pnpm", "global", "5");
