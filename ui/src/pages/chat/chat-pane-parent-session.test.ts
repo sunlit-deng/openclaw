@@ -96,6 +96,37 @@ it.each([false, true])(
   },
 );
 
+it("keeps a late parent response hidden after top-level placement is confirmed", async () => {
+  const { parent, child } = family(false);
+  const oldParent = createDeferred<{ session: GatewaySessionRow }>();
+  const parentRequested = createDeferred();
+  const harness = createMountedPanes([child], "main", undefined, {
+    "sessions.describe": async (_method, raw) => {
+      const key = asOptionalRecord(raw)?.key;
+      if (key === parent.key) {
+        parentRequested.resolve();
+        return oldParent.promise;
+      }
+      return { session: child };
+    },
+  });
+  const { sessions } = harness;
+  const { changed, draw } = await mountChild(harness, child.key);
+  await parentRequested.promise;
+  await vi.dynamicImportSettled();
+
+  expect(draw()).toBeNull();
+  changed({ ...child, sidebarRoot: true, updatedAt: 2 });
+  oldParent.resolve({ session: parent });
+  await vi.dynamicImportSettled();
+
+  expect(draw()).toBeNull();
+  expect(sessions.state.result?.sessions.find((row) => row.key === child.key)).toMatchObject({
+    parentSessionKey: parent.key,
+    sidebarRoot: true,
+  });
+});
+
 it.each(["lineage changes", "descriptor fails"] as const)(
   "reconciles a pending parent when %s",
   async (change) => {

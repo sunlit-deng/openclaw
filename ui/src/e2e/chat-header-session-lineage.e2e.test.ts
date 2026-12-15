@@ -43,6 +43,26 @@ suite.define(() => {
           historyMessages: [{ role: "assistant", content: "Retained conversation." }],
           methodResponses: {
             "config.get": { config: {}, hash: "lineage-profile-config" },
+            "sessions.patch": {
+              cases: [
+                {
+                  match: { sidebarRoot: true },
+                  response: {
+                    ok: true,
+                    key: sessionKey,
+                    entry: { ...session, sidebarRoot: true },
+                  },
+                },
+                {
+                  match: { category: "Projects" },
+                  response: {
+                    ok: true,
+                    key: sessionKey,
+                    entry: { ...session, category: "Projects" },
+                  },
+                },
+              ],
+            },
             "sessions.list": sessionsListResponse([
               sessionRow(homeKey, "Home parent", 1, { sessionId: "home-generation" }),
               session,
@@ -88,6 +108,7 @@ suite.define(() => {
           await menu.getByText("Move to top level", { exact: true }).click();
           await expectPatch("sidebarRoot", true);
           await expectConversation();
+          expect(await header.locator(".chat-pane__parent-session").count()).toBe(0);
           return;
         }
 
