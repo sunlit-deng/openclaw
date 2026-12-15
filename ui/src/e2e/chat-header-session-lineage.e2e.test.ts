@@ -88,6 +88,7 @@ suite.define(() => {
           await menu.getByText("Move to top level", { exact: true }).click();
           await expectPatch("sidebarRoot", true);
           await expectConversation();
+          expect(await header.locator(".chat-pane__parent-session").count()).toBe(0);
           return;
         }
 
