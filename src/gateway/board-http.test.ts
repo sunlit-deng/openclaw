@@ -2,12 +2,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import {
   createServer,
   request as httpRequest,
+  type IncomingMessage,
   type IncomingHttpHeaders,
   type Server,
+  type ServerResponse,
 } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { brotliDecompressSync, gzip, gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   closeHttpServer,
@@ -20,11 +22,17 @@ import {
   createTestBoardStore,
   closeBoardDatabases,
 } from "../boards/board-store.test-support.js";
+import { sendControlUiHtmlBody } from "./control-ui-static.js";
 import { handleBoardHttpRequest } from "./board-http.js";
 import { BOARD_VIEW_TICKET_TTL_MS, createBoardViewTicket } from "./board-view-ticket.js";
 import { markGatewayIngressTransport } from "./ingress-attribution.js";
 import { createRemoteControlUiIngressTestContext } from "./remote-control-ui.test-support.js";
 import type { GatewayRequestContext } from "./server-methods/types.js";
+
+vi.mock("node:zlib", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:zlib")>();
+  return { ...actual, gzip: vi.fn(actual.gzip) };
+});
 
 const stateDir = mkdtempSync(path.join(tmpdir(), "openclaw-board-http-"));
 const store = createTestBoardStore({ stateDir });
@@ -53,6 +61,34 @@ type RawHttpResponse = {
   headers: IncomingHttpHeaders;
   body: Buffer;
 };
+
+class CapturedResponse {
+  statusCode = 200;
+  headers = new Map<string, string | number | string[]>();
+  body = Buffer.alloc(0);
+
+  setHeader(name: string, value: string | number | string[]) {
+    this.headers.set(name.toLowerCase(), value);
+  }
+
+  removeHeader(name: string) {
+    this.headers.delete(name.toLowerCase());
+  }
+
+  end(body?: string | Uint8Array) {
+    this.body = body === undefined ? Buffer.alloc(0) : Buffer.from(body);
+  }
+}
+
+async function compressControlUiIndex(body: string) {
+  const response = new CapturedResponse();
+  await sendControlUiHtmlBody(
+    { method: "GET", headers: { "accept-encoding": "gzip" } } as IncomingMessage,
+    response as unknown as ServerResponse,
+    body,
+  );
+  return response.body;
+}
 
 beforeAll(async () => {
   await putHtml("status", statusHtml);
@@ -163,6 +199,28 @@ function requestRaw(
 }
 
 describe("board widget HTTP", () => {
+  it("keeps four widget encodes from evicting a warm Control UI index", async () => {
+    const gzipCalls = vi.mocked(gzip);
+    const initialCalls = gzipCalls.mock.calls.length;
+    const index = "<!doctype html><main>stable Control UI index</main>";
+    expect(gunzipSync(await compressControlUiIndex(index)).toString("utf8")).toBe(index);
+    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 1);
+
+    for (let index = 0; index < 4; index += 1) {
+      const name = `compression-cache-${index}`;
+      const html = `<main>saved widget ${index}</main>`;
+      await putHtml(name, html);
+      const ticket = await ticketFor(name);
+      const response = await requestRaw(name, { ticket, acceptEncoding: "gzip" });
+      expect(response.status).toBe(200);
+      expect(gunzipSync(response.body).toString("utf8")).toBe(html);
+    }
+    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 5);
+
+    expect(gunzipSync(await compressControlUiIndex(index)).toString("utf8")).toBe(index);
+    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 5);
+  });
+
   it("fences direct-listener replay of an ingress ticket when its grant ends", async () => {
     const grant = new AbortController();
     const ingress = createRemoteControlUiIngressTestContext({ signal: grant.signal });
