@@ -360,7 +360,6 @@ describe("board widget HTTP", () => {
       expect(compressionCalls).toHaveBeenCalledTimes(initialCalls + 2);
     },
   );
-  });
 
   it("keeps the byte count for a cold large identity HEAD response", async () => {
     const name = "cold-head-widget-identity";
