@@ -498,7 +498,7 @@ async function prepareSnapshotIndex(
     );
     await requireGit(
       input.checkoutPath,
-      [...snapshotIndexArgs, "update-index", "--add", "--index-info", "-z"],
+      [...snapshotIndexArgs, "update-index", "--add", "-z", "--index-info"],
       { env: indexEnv, input: indexInfo },
     );
   }
