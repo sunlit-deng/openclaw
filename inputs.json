@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "e0a55584b61ad56a87af96678e3b27333880b259",
+  "base": "38137fd8be2a3d236d436ef73d31d031e82f385c",
+  "tests": [
+    "ui/src/components/session-organizer-batch-mutations.test.ts",
+    "ui/src/pages/chat/chat-history-subscription-admission.test.ts"
+  ],
+  "proofSha256": "89a4ff125df36d594b5527a84e0f197f12775417b32cb295b924bb62d9837040"
+}
