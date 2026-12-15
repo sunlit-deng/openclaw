@@ -482,27 +482,35 @@ async function prepareSnapshotIndex(
       },
     );
   }
+  return { paths, changed: paths.length > 0 };
+}
+
+async function restoreChangedGitlinkIndexEntries(
+  input: SnapshotInput,
+  inventory: SnapshotInventory,
+  env: SnapshotIndexEnvironment,
+): Promise<void> {
   const changedGitlinks = inventory.index.filter(
     (entry) =>
       entry.mode === "160000" && entry.stage === 0 && inventory.changed.has(gitPathKey(entry.path)),
   );
-  if (changedGitlinks.length > 0) {
-    const indexInfo = Buffer.concat(
-      changedGitlinks.map((entry) =>
-        Buffer.concat([
-          Buffer.from(`${entry.mode} ${entry.oid} ${entry.stage}\t`),
-          entry.path,
-          Buffer.from([0]),
-        ]),
-      ),
-    );
-    await requireGit(
-      input.checkoutPath,
-      [...snapshotIndexArgs, "update-index", "--add", "-z", "--index-info"],
-      { env: indexEnv, input: indexInfo },
-    );
+  if (changedGitlinks.length === 0) {
+    return;
   }
-  return { paths, changed: paths.length > 0 };
+  const indexInfo = Buffer.concat(
+    changedGitlinks.map((entry) =>
+      Buffer.concat([
+        Buffer.from(`${entry.mode} ${entry.oid} ${entry.stage}\t`),
+        entry.path,
+        Buffer.from([0]),
+      ]),
+    ),
+  );
+  await requireGit(
+    input.checkoutPath,
+    [...snapshotIndexArgs, "update-index", "--add", "-z", "--index-info"],
+    { env, input: indexInfo },
+  );
 }
 
 function assertNoProvisionedTreePaths(
@@ -592,6 +600,7 @@ export async function snapshotWorktree(
         input: Buffer.concat(prepared.paths.flatMap((entry) => [entry, Buffer.from([0])])),
       },
     );
+    await restoreChangedGitlinkIndexEntries(input, inventory, env);
     await assertCurrent();
   }
   if (exact) {
