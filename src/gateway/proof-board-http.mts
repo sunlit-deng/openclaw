@@ -28,6 +28,7 @@ const stateDir = mkdtempSync(path.join(tmpdir(), "openclaw-board-http-proof-"));
 const sessionKey = "agent:main:main";
 const widgetName = "proof-widget";
 const targetBytes = 1024 * 1024;
+// SAFETY: The loopback proof only consumes the test-initialized context resolver.
 const gatewayContext = {} as GatewayRequestContext;
 const resolveGatewayContext = () => gatewayContext;
 gatewayContext.resolveGatewayContext = resolveGatewayContext;
@@ -187,7 +188,7 @@ try {
     ).status;
   })();
 
-  const requireCompression = process.env.OPENCLAW_EXPECT_BOARD_COMPRESSION === "1";
+  const requireCompression = process.env.EXPECT_BOARD_COMPRESSION === "1";
   if (requireCompression) {
     assert.equal(coldGzip.headers["content-encoding"], "gzip");
     assert.ok(coldGzip.body.length <= coldIdentity.body.length * 0.25);
