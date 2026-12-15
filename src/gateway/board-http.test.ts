@@ -343,6 +343,7 @@ describe("board widget HTTP", () => {
 
         expect(response.status).toBe(200);
         expect(response.headers["content-encoding"]).toBe(encoding);
+        expect(response.headers["content-length"]).toBeDefined();
         expect(response.headers["content-length"]).toMatch(/^\d+$/);
         if (contentLength === undefined) {
           contentLength = String(response.headers["content-length"]);
