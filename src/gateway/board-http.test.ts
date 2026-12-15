@@ -166,10 +166,12 @@ function requestRaw(
     method?: "GET" | "HEAD";
     acceptEncoding?: string;
     ifNoneMatch?: string;
+    sessionKey?: string;
   },
 ): Promise<RawHttpResponse> {
+  const sessionKey = options.sessionKey ?? mainSession.sessionKey;
   const url = new URL(
-    `${baseUrl}/__openclaw__/board/agent%3Amain%3Amain/${name}/index.html?bt=${encodeURIComponent(options.ticket)}`,
+    `${baseUrl}/__openclaw__/board/${encodeURIComponent(sessionKey)}/${name}/index.html?bt=${encodeURIComponent(options.ticket)}`,
   );
   const headers: Record<string, string> = {};
   if (options.acceptEncoding) {
@@ -219,6 +221,47 @@ describe("board widget HTTP", () => {
 
     expect(gunzipSync(await compressControlUiIndex(index)).toString("utf8")).toBe(index);
     expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 5);
+  });
+
+  it("does not cache compressed Incognito widget HTML", async () => {
+    const incognito = {
+      sessionKey: "agent:main:dashboard:incognito-widget-cache",
+      agentId: "main",
+    };
+    const name = "incognito-widget-cache";
+    const html = "<main>private widget</main>";
+    await putHtml(name, html, incognito);
+    const ticket = await ticketFor(name, incognito);
+    const gzipCalls = vi.mocked(gzip);
+    const initialCalls = gzipCalls.mock.calls.length;
+
+    for (let requestIndex = 0; requestIndex < 2; requestIndex += 1) {
+      const response = await requestRaw(name, {
+        ticket,
+        acceptEncoding: "gzip",
+        sessionKey: incognito.sessionKey,
+      });
+      expect(response.status).toBe(200);
+      expect(gunzipSync(response.body).toString("utf8")).toBe(html);
+    }
+
+    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 2);
+  });
+
+  it("does not encode a cold compressed HEAD response", async () => {
+    const name = "cold-head-widget";
+    await putHtml(name, "<main>cold compressed HEAD</main>");
+    const ticket = await ticketFor(name);
+    const gzipCalls = vi.mocked(gzip);
+    const initialCalls = gzipCalls.mock.calls.length;
+
+    const response = await requestRaw(name, { ticket, method: "HEAD", acceptEncoding: "gzip" });
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-encoding"]).toBe("gzip");
+    expect(response.headers["content-length"]).toBeUndefined();
+    expect(response.body).toHaveLength(0);
+    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls);
   });
 
   it("fences direct-listener replay of an ingress ticket when its grant ends", async () => {
