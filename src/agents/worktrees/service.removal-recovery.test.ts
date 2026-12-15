@@ -18,6 +18,7 @@ import {
   materializeManagedWorktreeFixture,
   useManagedWorktreeTestRepository,
 } from "./service.test-support.js";
+import { gitlinkSnapshotPrefix } from "./snapshot-ref.js";
 import type { ManagedWorktreeRecord } from "./types.js";
 
 const execFileAsync = promisify(execFile);
@@ -133,13 +134,19 @@ describe("interrupted ordinary worktree removal recovery", () => {
     expect(getRegistryWorktree(env, record.id)?.removedAt).toBeUndefined();
   };
 
-  it.each(["capture", "head"])(
+  it.each(["capture", "head", "gitlink"])(
     "reconstructs missing files without force and retains the original %s recovery point",
     async (kind) => {
       if (kind === "head") {
         await git(repo, "update-ref", "-d", `refs/openclaw/snapshots/${record.id}`);
         snapshot = head;
         record = { ...record, snapshotRef: `refs/openclaw/snapshots/clean-v1/${record.id}` };
+        await git(repo, "update-ref", record.snapshotRef!, snapshot);
+        await git(repo, "update-ref", `refs/openclaw/removals/${record.id}`, snapshot);
+        await updateRegistryWorktree(env, record.id, { snapshotRef: record.snapshotRef });
+      } else if (kind === "gitlink") {
+        await git(repo, "update-ref", "-d", `refs/openclaw/snapshots/${record.id}`);
+        record = { ...record, snapshotRef: `${gitlinkSnapshotPrefix}${record.id}` };
         await git(repo, "update-ref", record.snapshotRef!, snapshot);
         await git(repo, "update-ref", `refs/openclaw/removals/${record.id}`, snapshot);
         await updateRegistryWorktree(env, record.id, { snapshotRef: record.snapshotRef });
