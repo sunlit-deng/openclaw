@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BoardStore } from "../boards/board-store.js";
+import { isIncognitoSessionKey } from "../shared/incognito-session-key.js";
 import { buildBoardWidgetContentSecurityPolicy } from "./board-sandbox.js";
 import { boardStore } from "./board-store.js";
 import {
@@ -111,6 +112,7 @@ export async function handleBoardHttpRequest(
           ingressCheck: "cancellation-only",
           maxCachedBodyBytes: BOARD_WIDGET_HTML_COMPRESSION_CACHE_MAX_BYTES,
           compressionCache: boardWidgetHtmlCompressionCache,
+          cacheCompressedBody: !isIncognitoSessionKey(authorized.sessionKey),
         });
         return true;
       },
