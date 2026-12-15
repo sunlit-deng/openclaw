@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "profile": "changed",
+  "head": "c1ee68a10fa65d1c529504cd16df75edb1ca6998",
+  "base": "4d987db31bb11723931a45afe88ac14ba07bed06",
+  "tests": [
+    "src/agents/embedded-agent-runner/run/terminal-resolution.test.ts",
+    "src/cron/isolated-agent/run.meta-error-status.test.ts",
+    "src/cron/service.failure-repair.test.ts",
+    "src/cron/isolated-agent/run.terminal-error-identity.test.ts",
+    "src/cron/session-cron-result-single-copy.gateway.integration.test.ts"
+  ],
+  "proofSha256": "8755294694bf900f8e6b329ce4a9ae874cbc7486c915cba443dfe2acd103f5c4"
+}
