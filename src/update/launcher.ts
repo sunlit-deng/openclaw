@@ -330,6 +330,7 @@ const publishedLauncherDigests = Object.values({
   "2026.12.1": "d83342e437d373eb3aca49c6f36db8b8d9351983c31397d0db6632f70d65c2cd",
   "2026.12.6-beta.2": "154b78d4b8f5d279b2d18d6bbd57a0e40b34cec48e6d0332ec78433d708ed6b7",
   "2026.12.9": "20a167a5e1308dccbc32fc53f832f784059a7a4ff9f37572d2f351f529a82530",
+  "2026.12.12": "af8dfa4a49f9999ff7276097c248969db10110e5f6bd1763a657a623e1df409f",
 });
 
 function resolveLauncherPath(prefix: string): string {
