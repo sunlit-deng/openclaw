@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "changed",
+  "head": "442d02e54df605570e41602b654fb40ed619a4a2",
+  "base": "4d987db31bb11723931a45afe88ac14ba07bed06",
+  "tests": [
+    "src/gateway/board-http.test.ts"
+  ],
+  "proofSha256": "f61cdc875e4cf409c82a487dffabd85b4e87fe3cb17f771d0cf1a89c20cb91cd"
+}
