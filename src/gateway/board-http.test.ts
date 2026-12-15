@@ -230,22 +230,48 @@ describe("board widget HTTP", () => {
     };
     const name = "incognito-widget-cache";
     const html = "<main>private widget</main>";
-    await putHtml(name, html, incognito);
-    const ticket = await ticketFor(name, incognito);
+    const document = {
+      html,
+      revision: 1,
+      sha256: "a".repeat(64),
+      viewGeneration: "b".repeat(32),
+      grantState: "none" as const,
+    };
+    const ticket = createBoardViewTicket({
+      ...incognito,
+      name,
+      revision: document.revision,
+      viewGeneration: document.viewGeneration,
+      nowMs,
+      authority: gatewayAAuthority,
+    }).ticket;
+    const read = store.useWidgetDocument.bind(store);
+    const readSpy = vi
+      .spyOn(store, "useWidgetDocument")
+      .mockImplementation((target, widgetName, consume) => {
+        if (target.sessionKey === incognito.sessionKey && widgetName === name) {
+          return Promise.resolve(consume(document));
+        }
+        return read(target, widgetName, consume);
+      });
     const gzipCalls = vi.mocked(gzip);
     const initialCalls = gzipCalls.mock.calls.length;
 
-    for (let requestIndex = 0; requestIndex < 2; requestIndex += 1) {
-      const response = await requestRaw(name, {
-        ticket,
-        acceptEncoding: "gzip",
-        sessionKey: incognito.sessionKey,
-      });
-      expect(response.status).toBe(200);
-      expect(gunzipSync(response.body).toString("utf8")).toBe(html);
-    }
+    try {
+      for (let requestIndex = 0; requestIndex < 2; requestIndex += 1) {
+        const response = await requestRaw(name, {
+          ticket,
+          acceptEncoding: "gzip",
+          sessionKey: incognito.sessionKey,
+        });
+        expect(response.status).toBe(200);
+        expect(gunzipSync(response.body).toString("utf8")).toBe(html);
+      }
 
-    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 2);
+      expect(gzipCalls).toHaveBeenCalledTimes(initialCalls + 2);
+    } finally {
+      readSpy.mockRestore();
+    }
   });
 
   it("does not recompress large cold compressed HEAD responses", async () => {
