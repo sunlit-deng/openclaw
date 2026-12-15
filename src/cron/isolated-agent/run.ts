@@ -543,6 +543,10 @@ async function runCronIsolatedAgentTurnInTrace(
                   operationCause:
                     operationResult?.kind === "failed" ? operationResult.cause : undefined,
                   error: finalized.error,
+                  failedAssistantError:
+                    execution.runResult.meta?.agentTerminal?.lastAssistantStopReason === "error"
+                      ? execution.runResult.meta.finalAssistantMessageRawText
+                      : undefined,
                   provider: prepared.context.liveSelection.provider,
                 });
                 finalized.errorClassification = resolveCronAgentErrorClassification(
