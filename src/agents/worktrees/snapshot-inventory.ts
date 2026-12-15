@@ -476,7 +476,15 @@ async function prepareSnapshotIndex(
   const hasGitlinkEntries = inventory.index.some(
     (entry) => entry.mode === "160000" && entry.stage === 0,
   );
-  if (paths.length > 0 || hasGitlinkEntries) {
+  const stagedGitlinkPaths = new Set(
+    inventory.index
+      .filter((entry) => entry.mode === "160000" && entry.stage === 0)
+      .map((entry) => gitPathKey(entry.path)),
+  );
+  const deletedGitlinks = inventory.headPaths.filter(
+    (entry) => entry.mode === "160000" && !stagedGitlinkPaths.has(gitPathKey(entry.path)),
+  );
+  if (paths.length > 0 || hasGitlinkEntries || deletedGitlinks.length > 0) {
     await requireGit(
       input.checkoutPath,
       [...snapshotIndexArgs, "read-tree", "--reset", inventory.head],
@@ -485,7 +493,17 @@ async function prepareSnapshotIndex(
       },
     );
   }
-  return { paths, changed: paths.length > 0 || hasGitlinkEntries };
+  if (deletedGitlinks.length > 0) {
+    await requireGit(
+      input.checkoutPath,
+      [...snapshotIndexArgs, "update-index", "--force-remove", "-z", "--stdin"],
+      {
+        env: indexEnv,
+        input: Buffer.concat(deletedGitlinks.flatMap((entry) => [entry.path, Buffer.from([0])])),
+      },
+    );
+  }
+  return { paths, changed: paths.length > 0 || hasGitlinkEntries || deletedGitlinks.length > 0 };
 }
 
 async function restoreGitlinkIndexEntries(

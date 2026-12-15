@@ -39,7 +39,7 @@ async function fixture() {
   return { root, repo, env, materialize };
 }
 
-async function addGitlink(root: string, repo: string) {
+async function addGitlink(root: string, repo: string, options: { ignoreAll?: boolean } = {}) {
   const submoduleSource = path.join(root, "submodule-source");
   await fs.mkdir(submoduleSource, { recursive: true });
   await git(submoduleSource, "init", "-b", "main");
@@ -49,6 +49,13 @@ async function addGitlink(root: string, repo: string) {
   await git(submoduleSource, "add", "README.md");
   await git(submoduleSource, "commit", "-m", "initial");
   const gitlinkOid = (await git(submoduleSource, "rev-parse", "HEAD")).trim();
+  if (options.ignoreAll) {
+    await fs.writeFile(
+      path.join(repo, ".gitmodules"),
+      '[submodule "horizon-base"]\n\tpath = projects/horizon-base\n\turl = https://example.invalid/horizon-base\n\tignore = all\n',
+    );
+    await git(repo, "add", ".gitmodules");
+  }
   await git(
     repo,
     "update-index",
@@ -115,6 +122,69 @@ it("preserves a staged gitlink update when removing an empty checkout", async ()
 
   expect(await git(restored.path, "ls-files", "--stage", "--", "projects/horizon-base")).toContain(
     updatedGitlinkOid,
+  );
+});
+
+it("preserves a staged gitlink deletion when removing an empty checkout", async () => {
+  const { root, repo, env, materialize } = await fixture();
+  await addGitlink(root, repo);
+  const [record] = await materialize(["gitlink-staged-deletion"]);
+  const gitlinkPath = path.join(record!.path, "projects/horizon-base");
+  await fs.mkdir(gitlinkPath, { recursive: true });
+  await git(record!.path, "rm", "--cached", "--force", "--", "projects/horizon-base");
+  expect(await git(record!.path, "ls-files", "--stage", "--", "projects/horizon-base")).toBe("");
+
+  await makeService(env).remove({ id: record!.id, reason: "archive" });
+  const removed = getRegistryWorktree(env, record!.id);
+  expect(removed?.snapshotRef).toBeDefined();
+  expect(await git(repo, "ls-tree", removed!.snapshotRef!, "--", "projects/horizon-base")).toBe("");
+  const restored = await makeService(env).restore({ id: record!.id });
+
+  expect(await git(restored.path, "ls-files", "--stage", "--", "projects/horizon-base")).toBe("");
+  expect(await git(restored.path, "diff", "--cached", "--name-status")).toContain(
+    "D\tprojects/horizon-base",
+  );
+});
+
+it("preserves a staged gitlink update when .gitmodules ignores submodule changes", async () => {
+  const { root, repo, env, materialize } = await fixture();
+  const { submoduleSource, gitlinkOid } = await addGitlink(root, repo, { ignoreAll: true });
+  const [record] = await materialize(["gitlink-ignored-update"]);
+  const gitlinkPath = path.join(record!.path, "projects/horizon-base");
+  await fs.writeFile(path.join(submoduleSource, "README.md"), "ignored update\n");
+  await git(submoduleSource, "add", "README.md");
+  await git(submoduleSource, "commit", "-m", "update ignored gitlink");
+  const updatedGitlinkOid = (await git(submoduleSource, "rev-parse", "HEAD")).trim();
+  await fs.rm(gitlinkPath, { recursive: true, force: true });
+  await fs.mkdir(gitlinkPath, { recursive: true });
+  await git(
+    record!.path,
+    "update-index",
+    "--add",
+    "--cacheinfo",
+    `160000,${updatedGitlinkOid},projects/horizon-base`,
+  );
+  await fs.writeFile(path.join(record!.path, "snapshot-trigger.txt"), "dirty worktree\n");
+
+  await makeService(env).remove({ id: record!.id, reason: "archive" });
+  const removed = getRegistryWorktree(env, record!.id);
+  expect(removed?.snapshotRef).toBeDefined();
+  expect(
+    await git(repo, "ls-tree", removed!.snapshotRef!, "--", "projects/horizon-base"),
+  ).toContain(updatedGitlinkOid);
+  const restored = await makeService(env).restore({ id: record!.id });
+
+  const restoredGitlink = await git(
+    restored.path,
+    "ls-files",
+    "--stage",
+    "--",
+    "projects/horizon-base",
+  );
+  expect(restoredGitlink).toContain(updatedGitlinkOid);
+  expect(restoredGitlink).not.toContain(gitlinkOid);
+  expect(await fs.readFile(path.join(restored.path, "snapshot-trigger.txt"), "utf8")).toBe(
+    "dirty worktree\n",
   );
 });
 

@@ -103,6 +103,7 @@ async function restoreSnapshotGitlinksToIndex(
         "--raw",
         "--no-commit-id",
         "--no-renames",
+        "--ignore-submodules=none",
         "-r",
         "-z",
         input.parent,
@@ -115,6 +116,7 @@ async function restoreSnapshotGitlinksToIndex(
     throw new Error("Git snapshot diff contains an invalid raw entry");
   }
   const changedGitlinks = [] as { mode: string; oid: string; path: Buffer }[];
+  const deletedGitlinks: Buffer[] = [];
   for (let index = 0; index < changes.length; index += 2) {
     const metadata = /^:(\d{6}) (\d{6}) [a-f0-9]+ ([a-f0-9]+) [A-Z][0-9]*$/u.exec(
       changes[index]!.toString("ascii"),
@@ -122,10 +124,18 @@ async function restoreSnapshotGitlinksToIndex(
     if (!metadata) {
       throw new Error("Git snapshot diff contains an invalid raw entry");
     }
-    const [, , mode, oid] = metadata;
+    const [, oldMode, mode, oid] = metadata;
     if (mode === "160000") {
       changedGitlinks.push({ mode, oid: oid!, path: changes[index + 1]! });
+    } else if (oldMode === "160000" && mode === "000000") {
+      deletedGitlinks.push(changes[index + 1]!);
     }
+  }
+  if (deletedGitlinks.length > 0) {
+    await requireGit(input.checkoutPath, ["update-index", "--force-remove", "-z", "--stdin"], {
+      ...options,
+      input: Buffer.concat(deletedGitlinks.flatMap((entry) => [entry, Buffer.from([0])])),
+    });
   }
   if (changedGitlinks.length === 0) {
     return;
