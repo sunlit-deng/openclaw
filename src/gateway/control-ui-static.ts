@@ -263,15 +263,16 @@ function cachedCompressedControlUiHtml(
   body: string,
   encoding: ControlUiContentEncoding,
   maxCachedBodyBytes = Number.POSITIVE_INFINITY,
+  cache = controlUiHtmlCompressionCache,
 ): Promise<Buffer> {
   if (Buffer.byteLength(body, "utf8") > maxCachedBodyBytes) {
     return compressControlUiHtml(body, encoding);
   }
   const key = `${encoding}\0${body}`;
-  const cached = controlUiHtmlCompressionCache.get(key);
+  const cached = cache.get(key);
   if (cached) {
-    controlUiHtmlCompressionCache.delete(key);
-    controlUiHtmlCompressionCache.set(key, cached);
+    cache.delete(key);
+    cache.set(key, cached);
     return cached;
   }
 
@@ -279,12 +280,12 @@ function cachedCompressedControlUiHtml(
   // with dynamic documents can also cap cacheable body bytes; large hashed
   // assets use build-time sidecars instead.
   const compression = getOrCreatePromise(
-    controlUiHtmlCompressionCache,
+    cache,
     key,
     () => compressControlUiHtml(body, encoding),
     { cacheRejections: false },
   );
-  pruneMapToMaxSize(controlUiHtmlCompressionCache, CONTROL_UI_HTML_COMPRESSION_CACHE_MAX_ENTRIES);
+  pruneMapToMaxSize(cache, CONTROL_UI_HTML_COMPRESSION_CACHE_MAX_ENTRIES);
   return compression;
 }
 
@@ -320,6 +321,7 @@ export async function sendControlUiHtmlBody(
     head?: boolean;
     ingressCheck?: "current" | "cancellation-only";
     maxCachedBodyBytes?: number;
+    compressionCache?: Map<string, Promise<Buffer>>;
   } = {},
 ) {
   const encoding = resolveControlUiHtmlEncoding(req);
@@ -374,7 +376,12 @@ export async function sendControlUiHtmlBody(
     encoded =
       encoding === "identity"
         ? body
-        : await cachedCompressedControlUiHtml(body, encoding, options.maxCachedBodyBytes);
+        : await cachedCompressedControlUiHtml(
+            body,
+            encoding,
+            options.maxCachedBodyBytes,
+            options.compressionCache,
+          );
   } catch (error) {
     res.removeHeader("Content-Encoding");
     res.removeHeader("ETag");
