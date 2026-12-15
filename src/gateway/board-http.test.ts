@@ -337,6 +337,27 @@ describe("board widget HTTP", () => {
     expect(gzipCalls).toHaveBeenCalledTimes(initialCalls);
   });
 
+  it("keeps the byte count for a cold large identity HEAD response", async () => {
+    const name = "cold-head-widget-identity";
+    const html = `<main>${"x".repeat(1024 * 1024 + 1)}</main>`;
+    await putHtml(name, html);
+    const ticket = await ticketFor(name);
+    const gzipCalls = vi.mocked(gzip);
+    const initialCalls = gzipCalls.mock.calls.length;
+
+    const response = await requestRaw(name, {
+      ticket,
+      method: "HEAD",
+      acceptEncoding: "identity",
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-encoding"]).toBeUndefined();
+    expect(response.headers["content-length"]).toBe(String(Buffer.byteLength(html)));
+    expect(response.body).toHaveLength(0);
+    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls);
+  });
+
   it("fences direct-listener replay of an ingress ticket when its grant ends", async () => {
     const grant = new AbortController();
     const ingress = createRemoteControlUiIngressTestContext({ signal: grant.signal });
