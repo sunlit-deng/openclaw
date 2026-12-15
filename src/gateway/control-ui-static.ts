@@ -279,12 +279,9 @@ function cachedCompressedControlUiHtml(
   // Share in-flight encodes and keep this cache bounded by entries. Callers
   // with dynamic documents can also cap cacheable body bytes; large hashed
   // assets use build-time sidecars instead.
-  const compression = getOrCreatePromise(
-    cache,
-    key,
-    () => compressControlUiHtml(body, encoding),
-    { cacheRejections: false },
-  );
+  const compression = getOrCreatePromise(cache, key, () => compressControlUiHtml(body, encoding), {
+    cacheRejections: false,
+  });
   pruneMapToMaxSize(cache, CONTROL_UI_HTML_COMPRESSION_CACHE_MAX_ENTRIES);
   return compression;
 }
