@@ -10,7 +10,7 @@ import {
 } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { brotliDecompressSync, gzip, gunzipSync } from "node:zlib";
+import { brotliCompress, brotliDecompressSync, gzip, gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   closeHttpServer,
@@ -32,7 +32,11 @@ import type { GatewayRequestContext } from "./server-methods/types.js";
 
 vi.mock("node:zlib", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:zlib")>();
-  return { ...actual, gzip: vi.fn(actual.gzip) };
+  return {
+    ...actual,
+    brotliCompress: vi.fn(actual.brotliCompress),
+    gzip: vi.fn(actual.gzip),
+  };
 });
 
 vi.mock("node:crypto", async (importOriginal) => {
@@ -319,22 +323,43 @@ describe("board widget HTTP", () => {
     }
   });
 
-  it("does not recompress large cold compressed HEAD responses", async () => {
-    const name = "cold-head-widget";
-    await putHtml(name, `<main>${"x".repeat(1024 * 1024 + 1)}</main>`);
-    const ticket = await ticketFor(name);
-    const gzipCalls = vi.mocked(gzip);
-    const initialCalls = gzipCalls.mock.calls.length;
+  it.each(["gzip", "br"] as const)(
+    "reports the encoded length for repeated cold large %s HEAD requests without caching the body",
+    async (encoding) => {
+      const name = `cold-head-widget-${encoding}`;
+      const html = `<main>${name}${"x".repeat(1024 * 1024 + 1)}</main>`;
+      await putHtml(name, html);
+      const ticket = await ticketFor(name);
+      const compressionCalls = encoding === "gzip" ? vi.mocked(gzip) : vi.mocked(brotliCompress);
+      const initialCalls = compressionCalls.mock.calls.length;
+      let contentLength: string | undefined;
 
-    for (let requestIndex = 0; requestIndex < 2; requestIndex += 1) {
-      const response = await requestRaw(name, { ticket, method: "HEAD", acceptEncoding: "gzip" });
+      for (let requestIndex = 0; requestIndex < 2; requestIndex += 1) {
+        const response = await requestRaw(name, {
+          ticket,
+          method: "HEAD",
+          acceptEncoding: encoding,
+        });
 
-      expect(response.status).toBe(200);
-      expect(response.headers["content-encoding"]).toBe("gzip");
-      expect(response.headers["content-length"]).toBeUndefined();
-      expect(response.body).toHaveLength(0);
-    }
-    expect(gzipCalls).toHaveBeenCalledTimes(initialCalls);
+        expect(response.status).toBe(200);
+        expect(response.headers["content-encoding"]).toBe(encoding);
+        expect(response.headers["content-length"]).toMatch(/^\d+$/);
+        if (contentLength === undefined) {
+          contentLength = String(response.headers["content-length"]);
+        } else {
+          expect(response.headers["content-length"]).toBe(contentLength);
+        }
+        expect(response.body).toHaveLength(0);
+      }
+
+      expect(contentLength).toBeDefined();
+      const getResponse = await requestRaw(name, { ticket, acceptEncoding: encoding });
+      expect(getResponse.headers["content-encoding"]).toBe(encoding);
+      expect(getResponse.headers["content-length"]).toBe(contentLength);
+      expect(getResponse.body).toHaveLength(Number(contentLength));
+      expect(compressionCalls).toHaveBeenCalledTimes(initialCalls + 2);
+    },
+  );
   });
 
   it("keeps the byte count for a cold large identity HEAD response", async () => {

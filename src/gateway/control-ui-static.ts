@@ -25,6 +25,8 @@ const CONTROL_UI_ASSETS_MISSING_MESSAGE =
 
 const CONTROL_UI_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const CONTROL_UI_HTML_COMPRESSION_CACHE_MAX_ENTRIES = 4;
+// Large HEAD requests retain only encoded lengths, never the compressed widget bodies.
+const CONTROL_UI_HTML_COMPRESSION_LENGTH_CACHE_MAX_ENTRIES = 64;
 
 const CONTROL_UI_CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -54,6 +56,7 @@ type ControlUiEncodingSelection = ControlUiRepresentationEncoding | "not-accepta
 
 const CONTROL_UI_DYNAMIC_ENCODINGS = new Set<ControlUiContentEncoding>(["br", "gzip"]);
 const controlUiHtmlCompressionCache = new Map<string, Promise<Buffer>>();
+const controlUiHtmlCompressionLengthCache = new Map<string, Promise<number>>();
 const compressBrotli = promisify(brotliCompress);
 const compressGzip = promisify(gzip);
 
@@ -290,6 +293,31 @@ function cachedCompressedControlUiHtml(
   return compression;
 }
 
+function cachedCompressedControlUiHtmlLength(
+  body: string,
+  encoding: ControlUiContentEncoding,
+  etag: string,
+): Promise<number> {
+  const key = `${encoding}\0${etag}`;
+  const cached = controlUiHtmlCompressionLengthCache.get(key);
+  if (cached) {
+    controlUiHtmlCompressionLengthCache.delete(key);
+    controlUiHtmlCompressionLengthCache.set(key, cached);
+    return cached;
+  }
+  const length = getOrCreatePromise(
+    controlUiHtmlCompressionLengthCache,
+    key,
+    async () => (await compressControlUiHtml(body, encoding)).byteLength,
+    { cacheRejections: false },
+  );
+  pruneMapToMaxSize(
+    controlUiHtmlCompressionLengthCache,
+    CONTROL_UI_HTML_COMPRESSION_LENGTH_CACHE_MAX_ENTRIES,
+  );
+  return length;
+}
+
 export function respondControlUiAssetsUnavailable(res: ServerResponse, root?: ControlUiRootState) {
   const message =
     root?.kind === "preparing"
@@ -376,11 +404,12 @@ export async function sendControlUiHtmlBody(
   }
 
   let encoded: string | Buffer | undefined;
+  let encodedLength: number | undefined;
   try {
     if (encoding === "identity") {
       encoded = body;
     } else if (options.head) {
-      encoded =
+      const cached =
         options.cacheCompressedBody === false
           ? undefined
           : await cachedCompressedControlUiHtml(
@@ -390,6 +419,26 @@ export async function sendControlUiHtmlBody(
               options.compressionCache,
               true,
             );
+      if (cached !== undefined) {
+        encoded = cached;
+      } else if (options.conditional) {
+        const maxCachedBodyBytes = options.maxCachedBodyBytes ?? Number.POSITIVE_INFINITY;
+        if (options.cacheCompressedBody === false) {
+          encodedLength = (await compressControlUiHtml(body, encoding)).byteLength;
+        } else if (Buffer.byteLength(body, "utf8") > maxCachedBodyBytes) {
+          const lengthKey =
+            options.etag ??
+            `W/"${createHash("sha256").update(body, "utf8").digest("base64url")}"`;
+          encodedLength = await cachedCompressedControlUiHtmlLength(body, encoding, lengthKey);
+        } else {
+          encoded = await cachedCompressedControlUiHtml(
+            body,
+            encoding,
+            options.maxCachedBodyBytes,
+            options.compressionCache,
+          );
+        }
+      }
     } else if (options.cacheCompressedBody === false) {
       encoded = await compressControlUiHtml(body, encoding);
     } else {
@@ -407,7 +456,7 @@ export async function sendControlUiHtmlBody(
     res.setHeader("Cache-Control", "no-store");
     throw error;
   }
-  if (encoded === undefined) {
+  if (encoded === undefined && encodedLength === undefined) {
     if (!assertCurrent()) {
       return;
     }
@@ -419,7 +468,10 @@ export async function sendControlUiHtmlBody(
     return;
   }
   if (options.conditional) {
-    res.setHeader("Content-Length", String(Buffer.byteLength(encoded)));
+    res.setHeader(
+      "Content-Length",
+      String(encodedLength ?? Buffer.byteLength(encoded!)),
+    );
   }
   res.end(options.head ? undefined : encoded);
 }
