@@ -85,9 +85,26 @@ suite.define(() => {
         expect(await count("Move to group")).toBe(1);
         expect(await count("Move to top level")).toBe(Number(!independent));
         if (!independent) {
+          await gateway.deferNext("sessions.patch");
           await menu.getByText("Move to top level", { exact: true }).click();
           await expectPatch("sidebarRoot", true);
-          await expectConversation();
+          const promoted = { ...session, sidebarRoot: true, updatedAt: 3 };
+          await gateway.setSessionsListResponse(
+            sessionsListResponse([
+              sessionRow(homeKey, "Home parent", 1, { sessionId: "home-generation" }),
+              promoted,
+              sessionRow("agent:main:dashboard:group-member", "Group member", 0, {
+                category: "Projects",
+              }),
+            ]),
+          );
+          await gateway.resolveDeferred("sessions.patch", {
+            ok: true,
+            key: sessionKey,
+            entry: promoted,
+          });
+          await page.getByText("Retained conversation.", { exact: true }).waitFor();
+          await expect.poll(() => header.locator(".chat-pane__parent-session").count()).toBe(0);
           return;
         }
 
