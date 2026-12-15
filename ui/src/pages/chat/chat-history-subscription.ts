@@ -191,12 +191,12 @@ async function synchronizeSelectedSessionMessageSubscription(
   const sessions = state.sessions;
   const retryDeadline = monotonicDeadlineAfter(CHAT_HISTORY_RETRY_WINDOW_MS);
   const parsedSession = parseAgentSessionKey(nextKey);
+  const acpOwnerMissingFromLoadedRoster =
+    parsedSession?.rest.startsWith("acp:") &&
+    state.agentsList?.agents != null &&
+    !state.agentsList.agents.some((agent) => agent.id === parsedSession.agentId);
   const initialHistoryEnabled =
-    opts?.initialHistory === true &&
-    !(
-      parsedSession?.rest.startsWith("acp:") &&
-      !state.agentsList?.agents?.some((agent) => agent.id === parsedSession.agentId)
-    );
+    opts?.initialHistory === true && !acpOwnerMissingFromLoadedRoster;
   const previousRequestedKey = normalizeNullableString(
     state.chatSessionMessageSubscriptionRequestedKey,
   );
