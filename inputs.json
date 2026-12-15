@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "fdc082be9b93e7edc6da2e441294d8f0afba6b9e",
+  "base": "5b0026c9a1dd2a71f932f6610d528749dec04251",
+  "tests": [
+    "src/agents/embedded-agent-runner/run/terminal-resolution.test.ts",
+    "src/cron/isolated-agent/run.meta-error-status.test.ts",
+    "src/cron/service.failure-repair.test.ts",
+    "src/cron/isolated-agent/run.terminal-error-identity.test.ts"
+  ],
+  "proofSha256": "f287d3268ffc7c9de9faf9489634ab5764d6b6d4c3cf5b403756295a2e0bd815"
+}
