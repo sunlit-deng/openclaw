@@ -236,6 +236,58 @@ describe("cron terminal error persistence", () => {
     });
   });
 
+  it("keeps an overload from the failed assistant when the returned payload is generic", async () => {
+    harness.runEmbeddedAgentMock.mockImplementationOnce(async () => ({
+      payloads: [
+        setReplyPayloadMetadata(
+          { text: "The provider returned an incomplete turn.", isError: true },
+          {
+            terminalProviderError: true,
+            providerFailure: { reason: null, rawError: "incomplete-turn" },
+          },
+        ),
+      ],
+      meta: {
+        durationMs: 1,
+        status: "error",
+        error: { kind: "test", message: "The provider returned an incomplete turn." },
+        finalAssistantMessageRawText: "server_is_overloaded",
+        agentTerminal: {
+          version: 1,
+          agentSuccess: "false",
+          lastMessageRole: "assistant",
+          finalTextState: "empty",
+          errorSource: "final_assistant",
+          lastAssistantStopReason: "error",
+          mediaObserved: "unknown",
+        },
+        agentMeta: { sessionId: "synthetic-overload", provider: "openai", model: "gpt-5.4" },
+      },
+    }));
+    const result = await runCron(
+      makeIsolatedAgentParamsFixture({
+        sessionKey: "cron:failed-assistant-overload",
+        job: makeIsolatedAgentJobFixture({
+          id: "failed-assistant-overload",
+          delivery: { mode: "none" },
+        }),
+      }),
+    );
+
+    expect(result).toMatchObject({
+      status: "error",
+      errorClassification: { kind: "reason", reason: "overloaded" },
+    });
+    expect(
+      resolveTransientCronRetryDecision({
+        error: result.status === "error" ? result.error : undefined,
+        errorClassification: result.status === "error" ? result.errorClassification : undefined,
+        executionStarted: true,
+        consecutiveErrors: 0,
+      }),
+    ).toMatchObject({ retryable: true, retryCategory: "overloaded", backoffMs: 30_000 });
+  });
+
   it.each<[string, string]>([
     ["generic HTTP 503", "Synthetic failure HTTP 503"],
     ["timeout copy", "LLM request timed out."],
