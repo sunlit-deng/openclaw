@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "changed",
+  "head": "98551b97ab22c3ea1aa151cfdbe785bc15c6e056",
+  "base": "9ec9d1fe933bb645629fa67b962643c6ac771481",
+  "tests": [
+    "src/cron/isolated-agent/run.terminal-error-identity.test.ts",
+    "src/cron/session-cron-result-single-copy.gateway.integration.test.ts"
+  ],
+  "proofSha256": "e1a411f4333b4b2b8f5695aa31c27b67500ab37d1c60ef0f75a2251cd0902a16"
+}
