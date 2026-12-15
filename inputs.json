@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "f6b9be90f9f9162c92f500a361a506b271c9b4cb",
+  "base": "015f06c8a726bbda03e57c4c06f0de23ddc9d59e",
+  "tests": [
+    "src/gateway/board-http.test.ts"
+  ],
+  "proofSha256": "7162e67eaa444fcb3248d51a8d26c29b3a9eb255c098a85178a5d3d1b545d3db"
+}
