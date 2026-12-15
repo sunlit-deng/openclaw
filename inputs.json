@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "profile": "focused",
+  "head": "6e6017903bcb08329b06c481edfb9c6a3c768753",
+  "base": "5b0026c9a1dd2a71f932f6610d528749dec04251",
+  "tests": [
+    "src/agents/worktrees/service.gitlink-gc.test.ts",
+    "src/agents/worktrees/service.test.ts"
+  ],
+  "proofSha256": "3f7110d2a855c798fa370a882c02a457b5fc3333fc14c2bb7260bdfe5b464078"
+}
