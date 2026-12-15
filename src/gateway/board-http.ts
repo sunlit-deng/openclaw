@@ -113,6 +113,9 @@ export async function handleBoardHttpRequest(
           maxCachedBodyBytes: BOARD_WIDGET_HTML_COMPRESSION_CACHE_MAX_BYTES,
           compressionCache: boardWidgetHtmlCompressionCache,
           cacheCompressedBody: !isIncognitoSessionKey(authorized.sessionKey),
+          etag: `W/"${Buffer.from(authorized.document.sha256, "hex").toString("base64url")}"`,
+          notAcceptableMessage:
+            "Not Acceptable. Supported encodings are gzip, Brotli (br), and identity.",
         });
         return true;
       },
