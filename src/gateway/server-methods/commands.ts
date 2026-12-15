@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { GATEWAY_CLIENT_IDS } from "../../../packages/gateway-protocol/src/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -10,6 +11,7 @@ import { authorizeOperatorScopesForMethod } from "../method-scopes.js";
 import { authorizeGatewaySessionCreation, resolveCreatorSandbox } from "../operator-role-policy.js";
 import { projectRequesterForClient } from "../project-access.js";
 import { resolveOperatorSessionCreation } from "../session-creation-provenance.js";
+import { prepareSkillLibrarySessionCreation } from "../skill-library-session.js";
 import { resolveAgentIdOrRespondError } from "./agent-id-shared.js";
 import { buildCommandsListResult } from "./commands-list-result.js";
 import { withSessionDiscoveryAccess } from "./session-discovery-access.js";
@@ -93,6 +95,16 @@ export const commandsHandlers: GatewayRequestHandlers = {
       if (!resolved) {
         return;
       }
+      const defaultSkillLibrarySelections =
+        !params.sessionKey && client?.connect?.client?.id === GATEWAY_CLIENT_IDS.CONTROL_UI
+          ? (
+            await prepareSkillLibrarySessionCreation(
+              client,
+              resolved.cfg,
+              resolveOperatorSessionCreation(client),
+            )
+          ).skillLibrarySelections
+          : undefined;
       if (params.projectId) {
         const projectChanged = errorShape(
           ErrorCodes.UNAVAILABLE,
@@ -113,6 +125,7 @@ export const commandsHandlers: GatewayRequestHandlers = {
             cfg: resolved.cfg,
             agentId: resolved.agentId,
             projectSkillRoot: scope?.root,
+            defaultSkillLibrarySelections,
             provider: params.provider,
             scope: params.scope,
             includeArgs: params.includeArgs,
@@ -150,6 +163,7 @@ export const commandsHandlers: GatewayRequestHandlers = {
             includeArgs: params.includeArgs,
             sessionKey: sessionEntry ? params.sessionKey : undefined,
             sessionEntry,
+            defaultSkillLibrarySelections,
           }),
       );
     },

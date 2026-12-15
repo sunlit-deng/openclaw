@@ -1,9 +1,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, test, vi } from "vitest";
+import { GATEWAY_CLIENT_IDS } from "../../../packages/gateway-protocol/src/client-info.js";
 import type { CommandsListResult } from "../../../packages/gateway-protocol/src/index.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { registerProjectRegistry } from "../../projects/project-registry.js";
+import { ensureProfileForEmail } from "../../state/user-profiles.js";
+import { prepareUserProfileCatalog } from "../../state/user-profile-list.js";
+import { saveSkillLibrary } from "../../skills/library/service.js";
+import { seedSkillLibrarySelection } from "../../skills/library/selection.js";
 import { writeSkill } from "../../skills/test-support/e2e-test-helpers.js";
 import { registerNodeSkillWorkspace } from "../../skills/test-support/node-skill-workspace.js";
 import { withEnvAsync } from "../../test-utils/env.js";
@@ -38,6 +43,8 @@ async function listCommands(
   params: Record<string, unknown>,
   scopes = CREATOR_SCOPES,
   getRuntimeConfig: () => OpenClawConfig = () => cfg,
+  profileId?: string,
+  clientId = GATEWAY_CLIENT_IDS.CONTROL_UI,
 ) {
   let result: { ok: boolean; payload?: unknown; error?: { code?: string } } | undefined;
   await commandsHandlers["commands.list"]!({
@@ -47,11 +54,69 @@ async function listCommands(
       result = { ok, payload, error };
     },
     context: { getRuntimeConfig } as never,
-    client: { connect: { scopes } } as never,
+    client: {
+      connect: { client: { id: clientId }, scopes },
+      ...(profileId ? { authenticatedUserProfile: { profileId } } : {}),
+    } as never,
     isWebchatConnect: () => false,
   });
   return result!;
 }
+
+test("new session command discovery includes the caller's seeded Skill Library skills", async () => {
+  await withSkillState(async (root) => {
+    const workspace = await initializeRepository(root, "workspace");
+    const project = await initializeRepository(root, "project");
+    const registeredProject = await registerProjectRegistry({ path: project });
+    const cfg = agentConfig(workspace);
+    const profile = ensureProfileForEmail("commands-library-preview@example.test");
+    using _ = { [Symbol.dispose]: (await prepareUserProfileCatalog()).release };
+    const authority = {
+      profileId: profile.id,
+      scopes: ["operator.read", "operator.write"],
+      getConfig: () => cfg,
+      assertCurrent: () => {},
+    };
+    const saved = await saveSkillLibrary(authority, {
+      slug: "license-checker",
+      content:
+        "---\nname: license-checker\ndescription: Check package license compatibility\n---\n# Check licenses\n",
+      expectedRevision: null,
+    });
+    const selection = (await seedSkillLibrarySelection(authority)).find(
+      (entry) => entry.skillId === saved.entry.skillId,
+    );
+    expect(selection).toBeDefined();
+
+    const libraryCommand = (result: Awaited<ReturnType<typeof listCommands>>) =>
+      skillCommands(result).find(
+        (command) => command.description === "Check package license compatibility",
+      );
+    expect(libraryCommand(await listCommands(cfg, {}))).toBeUndefined();
+    const agentCatalog = await listCommands(cfg, {}, CREATOR_SCOPES, () => cfg, profile.id);
+    const agentCommand = libraryCommand(agentCatalog);
+    expect(agentCommand).toBeDefined();
+    expect(agentCommand?.name).toBe(selection?.name);
+    const cliCatalog = await listCommands(
+      cfg,
+      {},
+      CREATOR_SCOPES,
+      () => cfg,
+      profile.id,
+      GATEWAY_CLIENT_IDS.CLI,
+    );
+    expect(libraryCommand(cliCatalog)).toBeUndefined();
+
+    const projectCatalog = await listCommands(
+      cfg,
+      { projectId: registeredProject.id },
+      CREATOR_SCOPES,
+      () => cfg,
+      profile.id,
+    );
+    expect(libraryCommand(projectCatalog)).toEqual(agentCommand);
+  });
+});
 
 function skillCommands(result: { ok: boolean; payload?: unknown; error?: unknown }) {
   expect(result.error).toBeUndefined();

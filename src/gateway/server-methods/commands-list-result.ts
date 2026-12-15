@@ -34,6 +34,7 @@ import type { ExecutionSkillWorkspace } from "../../skills/loading/workspace-ski
 
 export async function buildCommandsListResult(params: {
   sessionEntry?: SessionEntry;
+  defaultSkillLibrarySelections?: SessionEntry["skillLibrarySelections"];
   sessionKey?: string;
   cfg: OpenClawConfig;
   agentId: string;
@@ -50,7 +51,11 @@ export async function buildCommandsListResult(params: {
   const skillCommands = await prepareSkillCommandsForAgents({
     cfg: params.cfg,
     agentIds: [params.agentId],
-    sessionEntry: params.sessionEntry,
+    sessionEntry:
+      params.sessionEntry ??
+      (params.defaultSkillLibrarySelections === undefined
+        ? undefined
+        : { skillLibrarySelections: params.defaultSkillLibrarySelections }),
     sessionKey: params.sessionKey,
     ...params.projectSkillRoot,
   });
