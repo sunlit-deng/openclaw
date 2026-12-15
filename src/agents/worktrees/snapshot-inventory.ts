@@ -473,7 +473,10 @@ async function prepareSnapshotIndex(
     (left, right) =>
       rank(left) - rank(right) || (rank(left) === 0 ? Buffer.compare(right, left) : 0),
   );
-  if (paths.length > 0) {
+  const hasGitlinkEntries = inventory.index.some(
+    (entry) => entry.mode === "160000" && entry.stage === 0,
+  );
+  if (paths.length > 0 || hasGitlinkEntries) {
     await requireGit(
       input.checkoutPath,
       [...snapshotIndexArgs, "read-tree", "--reset", inventory.head],
@@ -482,23 +485,20 @@ async function prepareSnapshotIndex(
       },
     );
   }
-  return { paths, changed: paths.length > 0 };
+  return { paths, changed: paths.length > 0 || hasGitlinkEntries };
 }
 
-async function restoreChangedGitlinkIndexEntries(
+async function restoreGitlinkIndexEntries(
   input: SnapshotInput,
   inventory: SnapshotInventory,
   env: SnapshotIndexEnvironment,
 ): Promise<void> {
-  const changedGitlinks = inventory.index.filter(
-    (entry) =>
-      entry.mode === "160000" && entry.stage === 0 && inventory.changed.has(gitPathKey(entry.path)),
-  );
-  if (changedGitlinks.length === 0) {
+  const gitlinks = inventory.index.filter((entry) => entry.mode === "160000" && entry.stage === 0);
+  if (gitlinks.length === 0) {
     return;
   }
   const indexInfo = Buffer.concat(
-    changedGitlinks.map((entry) =>
+    gitlinks.map((entry) =>
       Buffer.concat([
         Buffer.from(`${entry.mode} ${entry.oid} ${entry.stage}\t`),
         entry.path,
@@ -600,7 +600,7 @@ export async function snapshotWorktree(
         input: Buffer.concat(prepared.paths.flatMap((entry) => [entry, Buffer.from([0])])),
       },
     );
-    await restoreChangedGitlinkIndexEntries(input, inventory, env);
+    await restoreGitlinkIndexEntries(input, inventory, env);
     await assertCurrent();
   }
   if (exact) {
