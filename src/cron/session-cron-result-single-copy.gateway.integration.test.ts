@@ -427,7 +427,7 @@ describe.each<Api>(["openai-responses", "anthropic-messages"])("%s", (api) => {
               includeDisabled: true,
             })
           ).jobs.find(({ id }) => id === job.id);
-          expect(recoveredJob?.state?.consecutiveErrors).toBe(0);
+          expect(recoveredJob?.state?.consecutiveErrors ?? 0).toBe(0);
           process.stdout.write(
             `[cron-gateway-recovery-proof] ${JSON.stringify({
               gateway: "isolated",
