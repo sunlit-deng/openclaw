@@ -313,6 +313,7 @@ export type ReplyPayloadMetadata = {
   rewrittenFailure?: { runId: string; originalText?: string };
   providerFailure?: {
     reason: FailoverReason | null;
+    errorCode?: string;
     rawError?: string;
     rateLimitResetAt?: number;
     rateLimitRetriesExhausted?: number;
