@@ -93,6 +93,7 @@ type ChatHistoryPaneRequests = {
   resumeOutboxOnSubscription?: () => void;
   openingSubscription?: { isCurrent: () => boolean; admit: () => void };
   subscriptionError?: string;
+  failedInitialHistorySessionKey?: string;
   subscriptionRetry?: AbortController;
   initialHistory?: InitialChatHistoryReceipt;
   compactOpeningSessionKey?: string;
