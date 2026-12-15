@@ -106,6 +106,11 @@ it("preserves a staged gitlink update when removing an empty checkout", async ()
   );
 
   await makeService(env).remove({ id: record!.id, reason: "archive" });
+  const removed = getRegistryWorktree(env, record!.id);
+  expect(removed?.snapshotRef).toBeDefined();
+  expect(
+    await git(repo, "ls-tree", removed!.snapshotRef!, "--", "projects/horizon-base"),
+  ).toContain(updatedGitlinkOid);
   const restored = await makeService(env).restore({ id: record!.id });
 
   expect(await git(restored.path, "ls-files", "--stage", "--", "projects/horizon-base")).toContain(
