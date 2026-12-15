@@ -8,6 +8,7 @@ export function resolveCronReturnedErrorReason(params: {
   payloads?: ReplyPayload[];
   operationCause?: unknown;
   error?: string;
+  failedAssistantError?: string;
   provider?: string;
 }): FailoverReason | undefined {
   const terminalProviderPayload = [...(params.payloads ?? [])]
@@ -22,6 +23,16 @@ export function resolveCronReturnedErrorReason(params: {
   const structuredReason = providerFailure?.reason ?? operationFailureReason;
   if (structuredReason) {
     return structuredReason;
+  }
+  const failedAssistantReason =
+    params.failedAssistantError || providerFailure?.rawError
+      ? resolveCronRunErrorReason(
+          params.failedAssistantError ?? providerFailure?.rawError,
+          params.provider,
+        )
+      : undefined;
+  if (failedAssistantReason === "overloaded" || failedAssistantReason === "rate_limit") {
+    return failedAssistantReason;
   }
   if (providerFailure) {
     return undefined;
