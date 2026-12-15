@@ -427,8 +427,7 @@ export async function sendControlUiHtmlBody(
           encodedLength = (await compressControlUiHtml(body, encoding)).byteLength;
         } else if (Buffer.byteLength(body, "utf8") > maxCachedBodyBytes) {
           const lengthKey =
-            options.etag ??
-            `W/"${createHash("sha256").update(body, "utf8").digest("base64url")}"`;
+            options.etag ?? `W/"${createHash("sha256").update(body, "utf8").digest("base64url")}"`;
           encodedLength = await cachedCompressedControlUiHtmlLength(body, encoding, lengthKey);
         } else {
           encoded = await cachedCompressedControlUiHtml(
@@ -468,10 +467,7 @@ export async function sendControlUiHtmlBody(
     return;
   }
   if (options.conditional) {
-    res.setHeader(
-      "Content-Length",
-      String(encodedLength ?? Buffer.byteLength(encoded!)),
-    );
+    res.setHeader("Content-Length", String(encodedLength ?? Buffer.byteLength(encoded!)));
   }
   res.end(options.head ? undefined : encoded);
 }
