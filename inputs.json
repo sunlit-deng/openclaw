@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "043f1a501198a8ebcde2b839cbfd6351863f1220",
+  "base": "0cf57ad03e951e6327c37f38124bd3747ab4b928",
+  "tests": [
+    "src/shared/pid-alive.test.ts",
+    "src/process/supervisor/service-child-group-ownership.test.ts",
+    "src/infra/openclaw-process-census.test.ts",
+    "src/infra/temp-artifact-cleanup.test.ts"
+  ],
+  "proofSha256": "fdf9d5179f1d5896884c89f841973fc913892307e07eb407580339b599f4f3c2"
+}
