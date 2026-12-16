@@ -1,4 +1,7 @@
-import { beforeEach, expect, it } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { beforeEach, expect, it, vi } from "vitest";
 import * as cleanup from "./cleanup-command.test-support.js";
 import { resetCommand } from "./reset.js";
 
@@ -65,4 +68,53 @@ it("reports a failed config-only removal", async () => {
   await expectIncomplete("config");
 
   expect(runtime.error).toHaveBeenCalledWith(expect.stringContaining("retry reset"));
+  expect(cleanup.removePath).toHaveBeenCalledWith(
+    "/tmp/.openclaw/openclaw.json",
+    runtime,
+    { dryRun: false, label: "/tmp/.openclaw/openclaw.json", fileOnly: true },
+  );
+});
+
+it.each([true, false])(
+  "file-only removal refuses directory targets and preserves their contents (dryRun=%s)",
+  async (dryRun) => {
+    const { removePath } = await vi.importActual<typeof import("./cleanup-utils.js")>(
+      "./cleanup-utils.js",
+    );
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-config-reset-"));
+    const target = path.join(root, "state");
+    const sentinel = path.join(target, "workspace.txt");
+    await fs.mkdir(target);
+    await fs.writeFile(sentinel, "keep me");
+    try {
+      const result = await removePath(target, cleanup.createCleanupCommandRuntime(), {
+        dryRun,
+        fileOnly: true,
+      });
+
+      expect(result.ok).toBe(false);
+      await expect(fs.readFile(sentinel, "utf8")).resolves.toBe("keep me");
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it("file-only removal unlinks a regular config file", async () => {
+  const { removePath } = await vi.importActual<typeof import("./cleanup-utils.js")>(
+    "./cleanup-utils.js",
+  );
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-config-file-reset-"));
+  const target = path.join(root, "openclaw.json");
+  await fs.writeFile(target, "{}");
+  try {
+    const result = await removePath(target, cleanup.createCleanupCommandRuntime(), {
+      fileOnly: true,
+    });
+
+    expect(result.ok).toBe(true);
+    await expect(fs.access(target)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

@@ -75,6 +75,7 @@ type AgentSessionCleanup = StateCleanupPaths & { cfg: OpenClawConfig };
 
 type RemovalOptions = {
   dryRun?: boolean;
+  fileOnly?: boolean;
   label?: string;
   env?: NodeJS.ProcessEnv;
 };
@@ -289,6 +290,19 @@ async function removePathPreserving(
   if (preservePaths.some((preservePath) => isCleanupEntryInside(preservePath, resolved))) {
     return { ok: true };
   }
+  if (opts?.fileOnly) {
+    try {
+      if ((await fs.lstat(resolved)).isDirectory()) {
+        runtime.error(`Refusing to remove directory for file-only reset: ${displayLabel}`);
+        return { ok: false };
+      }
+    } catch (err) {
+      if (!isMissingPathError(err)) {
+        runtime.error(`Failed to inspect ${displayLabel}: ${String(err)}`);
+        return { ok: false };
+      }
+    }
+  }
   const preserveEntries = opts?.preserveEntries ?? [];
   const keepEntry = preserveEntries.includes(resolved);
   const nestedPreservedPaths = [...new Set([...preservePaths, ...preserveEntries])].filter(
@@ -320,7 +334,17 @@ async function removePathPreserving(
       runtime.log(`Removed contents of ${displayLabel}`);
     } else if (!keepEntry) {
       const existed = await pathExists(resolved);
-      await fs.rm(resolved, { recursive: true, force: true });
+      if (opts?.fileOnly) {
+        try {
+          await fs.unlink(resolved);
+        } catch (err) {
+          if (!isMissingPathError(err)) {
+            throw err;
+          }
+        }
+      } else {
+        await fs.rm(resolved, { recursive: true, force: true });
+      }
       runtime.log(existed ? `Removed ${displayLabel}` : `Not found: ${displayLabel}`);
     }
     return { ok: true };
