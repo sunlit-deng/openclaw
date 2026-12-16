@@ -617,8 +617,13 @@ export function createSessionsPage(
       onArchive: (row: GatewaySessionRow) => actions.archive(row),
       onArchiveSelected: async () => {
         const rows = (state.result?.sessions ?? []).filter(
-          (row) => state.selectedSessions.get(row.key)?.sessionId === row.sessionId,
+          (row) =>
+            state.selectedSessions.get(row.key)?.sessionId === row.sessionId &&
+            (state.statusFilter !== "archived" || row.archived === true),
         );
+        if (state.statusFilter === "archived") {
+          return mutations.restoreSelected(rows);
+        }
         const outcome = await archiveActions.archiveMany(rows);
         if (outcome === "completed") {
           state.selectedSessions = new Map();
