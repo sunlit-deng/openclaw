@@ -350,8 +350,16 @@ function SelectionControls(
       <span class="sessions-controls__fill" />
       <button
         type="button"
-        class="btn btn--ghost sessions-selection__archive"
-        aria-label={t("sessionsView.archive")}
+        class={[
+          "btn",
+          "btn--ghost",
+          props.statusFilter === "archived"
+            ? "sessions-selection__restore"
+            : "sessions-selection__archive",
+        ]}
+        aria-label={
+          props.statusFilter === "archived" ? t("common.restore") : t("sessionsView.archive")
+        }
         disabled={count() === 0 || props.loading || Boolean(props.archiveDisabledReason)}
         title={props.archiveDisabledReason ?? undefined}
         onClick={() => {
@@ -362,8 +370,10 @@ function SelectionControls(
           });
         }}
       >
-        <Icon name="archive" />
-        <span class="sessions-selection__label">{t("sessionsView.archive")}</span>
+        <Icon name={props.statusFilter === "archived" ? "archiveRestore" : "archive"} />
+        <span class="sessions-selection__label">
+          {props.statusFilter === "archived" ? t("common.restore") : t("sessionsView.archive")}
+        </span>
       </button>
       <button
         type="button"
