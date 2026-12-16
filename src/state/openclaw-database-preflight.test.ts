@@ -28,6 +28,7 @@ import { OpenClawAgentDatabaseMediaMigrationRequiredError } from "./openclaw-age
 import { stampAgentSchemaForTest } from "./openclaw-agent-db.test-support.js";
 import {
   assertOpenClawDatabasesReady,
+  OpenClawDatabaseSchemaPreflightError,
   preflightOpenClawStateDatabasePath,
 } from "./openclaw-database-preflight.js";
 import {
@@ -68,6 +69,28 @@ import {
 } from "./openclaw-state-schema.test-support.js";
 
 const tempDirs = useAutoCleanupTempDirTracker(afterEach);
+
+it("keeps Doctor schema refusals strict without recommending an unnecessary backup restore", () => {
+  const incompatibleDatabase = {
+    kind: "agent" as const,
+    path: "agents/main/agent/openclaw-agent.sqlite",
+    foundVersion: 48,
+    supportedVersion: 47,
+    writerAppVersion: "9999.0.0",
+  };
+  const doctorError = new OpenClawDatabaseSchemaPreflightError([incompatibleDatabase], {
+    operation: "doctor",
+  });
+  expect(doctorError.message).toContain("Doctor refused to continue");
+  expect(doctorError.message).toContain("Doctor cannot inspect or repair these schemas");
+  expect(doctorError.message).toContain("Update OpenClaw to a build that supports them");
+  expect(doctorError.message).not.toMatch(/restore.*backup/i);
+
+  const gatewayError = new OpenClawDatabaseSchemaPreflightError([incompatibleDatabase], {
+    operation: "gateway-startup",
+  });
+  expect(gatewayError.message).toContain("restore your pre-upgrade backup");
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

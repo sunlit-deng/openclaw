@@ -48,9 +48,11 @@ function formatIncompatibleDatabaseSchemas(
     `${prefix} because ${incompatibleDatabases.length} OpenClaw database schema(s) are newer than this build. ` +
     `${incompatibleDatabases.map(formatIncompatibleDatabase).join(" ")} ` +
     `Refused by ${describeRunningOpenClawBuild()}. ` +
-    (incompatibleDatabases.some((database) => isNewerSqliteWriterVersion(database.writerAppVersion))
-      ? "Use the newer install that supports these schemas, or run openclaw update to update this Gateway service before restarting. To use an older build, stop the service and restore your pre-upgrade backup created with openclaw backup create. "
-      : "Run a build at least as new as the writer that supports these schemas, or stop the service and restore your pre-upgrade backup created with openclaw backup create. ") +
+    (operation === "doctor"
+      ? "Doctor cannot inspect or repair these schemas. Update OpenClaw to a build that supports them before running Doctor. "
+      : incompatibleDatabases.some((database) => isNewerSqliteWriterVersion(database.writerAppVersion))
+        ? "Use the newer install that supports these schemas, or run openclaw update to update this Gateway service before restarting. To use an older build, stop the service and restore your pre-upgrade backup created with openclaw backup create. "
+        : "Run a build at least as new as the writer that supports these schemas, or stop the service and restore your pre-upgrade backup created with openclaw backup create. ") +
     `See ${OPENCLAW_DATABASE_SCHEMA_DOCS_URL}.`
   );
 }
