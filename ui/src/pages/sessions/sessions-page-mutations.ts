@@ -12,11 +12,13 @@ import {
   formatBatchSessionRemovalError,
   withSessionWorkspaceRecovery,
 } from "../../components/session-workspace-recovery.runtime.ts";
+import { formatUiError } from "../../lib/format-error.ts";
 import { t } from "../../i18n/index.ts";
 import { registerSessionOrganizationEnglish } from "../../i18n/locales/en-session-organization.ts";
 import { resolveSessionDisplayName } from "../../lib/session-display.ts";
 import {
   readSessionMethodAccess,
+  sessionAccessRowForBatch,
   type SessionMethodAccessRequest,
 } from "../../lib/session-method-access.ts";
 import { fetchPagedSessionRows } from "../../lib/sessions/paged-session-rows.ts";
@@ -509,6 +511,99 @@ export function createSessionsPageMutations(host: SessionsPageMutationHost) {
     }
   }
 
+  async function restoreSelected(
+    rows: readonly GatewaySessionRow[],
+  ): Promise<SessionsPageMutationResult> {
+    const restoreRows = rows.filter((row) => row.archived === true);
+    if (state.statusFilter !== "archived" || restoreRows.length === 0 || state.loading || pending) {
+      return "stale";
+    }
+    const scope = captureRequestScope();
+    if (!scope) {
+      const error = t("sessionsView.actionRequiresConnection");
+      state.error = error;
+      return { status: "failed", error };
+    }
+    if (restoreRows.some((row) => !row.sessionId?.trim())) {
+      const error = t("sessionsView.lifecycleIdentityRequired");
+      state.error = error;
+      return { status: "failed", error };
+    }
+    const targets = restoreRows.map((row) => {
+      const agentId = sessionAgentId(row.key, scope.context);
+      return {
+        key: row.key,
+        ...(agentId ? { agentId } : {}),
+        expectedSessionId: row.sessionId!,
+      };
+    });
+    const params = { targets, patch: { archived: false as const } };
+    const accessError = mutationAccessError(scope, {
+      method: "sessions.patchMany",
+      params,
+      sessionScope: true,
+      session: sessionAccessRowForBatch(restoreRows),
+    });
+    if (accessError) {
+      return { status: "failed", error: accessError };
+    }
+
+    const outcome = await sessionMutations.run(scope, async () => {
+      for (const row of restoreRows) {
+        pendingRestores.set(row.key, { sessionId: row.sessionId! });
+      }
+      host.reconcile();
+      try {
+        const result = await scope.sessions.patchMany(targets, params.patch);
+        if (!isRequestScopeCurrent(scope) || !result) {
+          return "stale";
+        }
+        const outcomes = new Map(result.outcomes.map((outcome) => [outcome.key, outcome]));
+        const errors: string[] = [];
+        let restoredCount = 0;
+        for (const row of restoreRows) {
+          const outcome = outcomes.get(row.key);
+          if (outcome?.ok) {
+            state.selectedSessions = settleSelectedSession(
+              state.selectedSessions,
+              row.key,
+              row.sessionId!,
+            );
+            restoredCount += 1;
+            continue;
+          }
+          const message = outcome
+            ? formatUiError(outcome.error)
+            : "The Gateway did not confirm this restore.";
+          errors.push(row.label ? `${row.label}: ${message}` : message);
+        }
+        if (restoredCount > 0) {
+          await refreshSessionList(scope);
+          if (!isRequestScopeCurrent(scope)) {
+            return "stale";
+          }
+        }
+        if (errors.length > 0) {
+          const error = errors.join("; ");
+          return { status: "failed", error };
+        }
+        return "completed";
+      } catch (error) {
+        return publishRequestError(scope, error);
+      } finally {
+        for (const row of restoreRows) {
+          if (pendingRestores.get(row.key)?.sessionId === row.sessionId) {
+            pendingRestores.delete(row.key);
+          }
+        }
+        if (isRequestScopeCurrent(scope)) {
+          host.reconcile();
+        }
+      }
+    });
+    return outcome ?? "stale";
+  }
+
   async function forkSession(
     key: string,
     fromLastCompleted = false,
@@ -614,6 +709,7 @@ export function createSessionsPageMutations(host: SessionsPageMutationHost) {
       return preview !== undefined && preview.sessionId === row.sessionId;
     },
     deleteSelected,
+    restoreSelected,
     deleteAllArchived,
     deleteSessionFromMenu,
     stopCloudWorker,
