@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "targeted-ui",
+  "head": "5e69390c724a8c79cf9128e26ffca5192d4e2e96",
+  "base": "b0519b8b65b21ddf8d97989060ad2add94fdf603",
+  "tests": [
+    "ui/src/pages/sessions/sessions-page.archived.test.ts",
+    "ui/src/pages/sessions/view.test.ts"
+  ],
+  "proofSha256": "6e4f929b7dab4b8e0a9575755081b5f964d7902b44d0230015e8c75c7b62929e"
+}
