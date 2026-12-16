@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "changed",
+  "head": "026dc0488e24ab9653da5adee7d960bf5e463f0a",
+  "base": "acc453ba120933b926c7998336220f59809e3323",
+  "tests": [
+    "src/agents/worktrees/service.gitlink-gc.test.ts",
+    "src/agents/worktrees/service.removal-recovery.test.ts",
+    "src/agents/worktrees/service.retire-snapshot.test.ts",
+    "src/agents/worktrees/run-end.worker.test.ts"
+  ],
+  "proofSha256": "b095e31ee25bdd168664812f45f9b986aa48eaa08149d5ff9baf9eea21f0bc6b"
+}
