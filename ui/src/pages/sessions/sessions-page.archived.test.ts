@@ -119,6 +119,53 @@ it.each(["success", "rejection", "replacement"] as const)(
   },
 );
 
+it("restores a selected Archived batch through one guarded patchMany request", async () => {
+  const first = { ...archived("agent:main:first"), sessionId: "first-id", label: "First" };
+  const second = { ...archived("agent:main:second"), sessionId: "second-id", label: "Second" };
+  const sibling = { ...archived("agent:main:sibling"), sessionId: "sibling-id", label: "Sibling" };
+  let listedRows = [first, second, sibling];
+  const response = createDeferred<{
+    outcomes: { ok: true; key: string; agentId: string }[];
+  }>();
+  const request = mockSessionRequests({
+    "sessions.patchMany": () => response.promise,
+    "sessions.list": () => sessionsResult(listedRows),
+    "sessions.subscribe": () => ({ subscribed: true }),
+  });
+  const { sessions, context } = createLiveSessionContext({
+    request,
+  } as unknown as GatewayBrowserClient);
+  onTestFinished(() => sessions.dispose());
+  onTestFinished(() =>
+    response.resolve({
+      outcomes: [first, second].map((row) => ({ ok: true, key: row.key, agentId: "main" })),
+    }),
+  );
+  const page = await createRenderedPage(context, sessionsResult(listedRows), "archived");
+  selectRows(page, first, second);
+
+  const restoring = page.onArchiveSelected();
+  await expect(page.onArchiveSelected()).resolves.toBe("stale");
+  await waitForFast(() => expect(page.result?.sessions.map(({ key }) => key)).toEqual([sibling.key]));
+  const patchMany = () => request.mock.calls.filter(([method]) => method === "sessions.patchMany");
+  await waitForFast(() => expect(patchMany()).toHaveLength(1));
+  expect(patchMany()[0]?.[1]).toMatchObject({
+    patch: { archived: false },
+    targets: [
+      { key: first.key, agentId: "main", expectedSessionId: first.sessionId },
+      { key: second.key, agentId: "main", expectedSessionId: second.sessionId },
+    ],
+  });
+
+  listedRows = [sibling];
+  response.resolve({
+    outcomes: [first, second].map((row) => ({ ok: true, key: row.key, agentId: "main" })),
+  });
+  await expect(restoring).resolves.toBe("completed");
+  expect(page.selectedSessions.size).toBe(0);
+  expect(page.result?.sessions.map(({ key }) => key)).toEqual([sibling.key]);
+});
+
 describe("sessions page archived deletion", () => {
   it("optimistically removes a selection and restores the row and checkbox on rejection", async () => {
     const target = {
