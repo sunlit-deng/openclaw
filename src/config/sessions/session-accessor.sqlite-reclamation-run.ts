@@ -77,6 +77,14 @@ function hasNativeReclamationOwner(): boolean {
   );
 }
 
+function hasOfflineSchemaMaintenanceOwner(): boolean {
+  return (
+    isMainThread &&
+    !isOpenClawDatabaseMaintenanceWorkerAccess() &&
+    getOpenClawDatabaseMaintenanceScope()?.ownsSchemaMaintenance === true
+  );
+}
+
 export function runSessionDeletionPlanning<Planning extends SessionDeletionPlanningOperation>(
   resolved: ReturnType<typeof resolveSqliteStoreScope>,
   params: DeleteSessionEntryLifecycleParams,
@@ -167,8 +175,9 @@ export async function runSqliteSessionReclamation(
     params.diagnostics.kind = params.plan.kind;
   }
   const native = hasNativeReclamationOwner();
+  // Offline schema ownership can delegate async V2 mutations while legacy callbacks stay in-process.
   if (
-    !native &&
+    (!native || hasOfflineSchemaMaintenanceOwner()) &&
     (params.plan.kind === "entry" ||
       params.plan.kind === "lifecycle-artifacts" ||
       params.plan.kind === "maintenance-finalize" ||
@@ -177,7 +186,10 @@ export async function runSqliteSessionReclamation(
     const participants = captureNativeSessionWorkerDeletion(
       collectReclamationDeletionEntries(params.plan),
     );
-    if (participants) {
+    const needsAsyncWorkerSettlement = participants?.participants.some(
+      ({ participant }) => participant.memoryMutation !== undefined,
+    );
+    if (participants && (!native || needsAsyncWorkerSettlement)) {
       const { deleteSessionWithNativeBindingsInWorker } =
         await import("./session-native-binding.js");
       return deleteSessionWithNativeBindingsInWorker(
