@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "466737dd928d3948bf2c8575b658966000236b93",
+  "base": "1b0261aeaf9068e2c8e35aa83e35b017dae780c2",
+  "tests": [
+    "src/config/sessions/session-native-binding.test.ts",
+    "src/commands/sessions-cleanup.harness.test.ts"
+  ],
+  "proofSha256": "3f761bc71751bd56f417af780a7fb6cf73cd6597d2290516eb64ee7fcf4875aa"
+}
