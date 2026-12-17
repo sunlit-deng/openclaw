@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "e68648c06d0fa002b10f92b8c2b6d944b52fe663",
+  "base": "df3fa99d04e4d2de8f625833111139d31b66bd28",
+  "tests": [
+    "src/pairing/setup-code.test.ts",
+    "src/cli/qr-cli.test.ts"
+  ],
+  "proofSha256": "ac05ccc20dd6b7e5d4eebc8596043cbcc57c9701a87e0ef4472ce7dd051bfa15"
+}
