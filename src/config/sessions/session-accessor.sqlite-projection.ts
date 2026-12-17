@@ -41,7 +41,10 @@ import {
 } from "./session-accessor.sqlite-maintenance.js";
 import { runPreparedSqliteSessionWrite } from "./session-accessor.sqlite-prepared-write.js";
 import { commitProjectedSessionEntryLifecycleMutationInDatabase } from "./session-accessor.sqlite-projection-state.js";
-import { runSqliteSessionReclamation } from "./session-accessor.sqlite-reclamation-run.js";
+import {
+  hasOfflineSchemaMaintenanceOwner,
+  runSqliteSessionReclamation,
+} from "./session-accessor.sqlite-reclamation-run.js";
 import { resolveSessionReclamationDatabaseOptions } from "./session-accessor.sqlite-reclamation.js";
 import { prepareSessionEntryReplacementDatabase } from "./session-accessor.sqlite-replacement-worker.js";
 import {
@@ -92,10 +95,12 @@ export async function applySessionEntryLifecycleMutation(
     isMainThread &&
     !params.allowCanonicalRepair &&
     supportsOpenClawAgentDatabaseExecution(databaseOptions);
-  const reclamationOptions = useWorker
+  const useOfflineSchemaMaintenanceReclamation =
+    !params.allowCanonicalRepair && hasOfflineSchemaMaintenanceOwner();
+  const reclamationOptions = useWorker || useOfflineSchemaMaintenanceReclamation
     ? resolveSessionReclamationDatabaseOptions(databaseOptions)
     : undefined;
-  const execution = reclamationOptions
+  const execution = useWorker && reclamationOptions
     ? captureOpenClawAgentDatabaseExecution(reclamationOptions)
     : undefined;
   const notifyNativeCommit = (database: OpenClawAgentDatabase) => {
@@ -131,7 +136,7 @@ export async function applySessionEntryLifecycleMutation(
           archiveDirectory: resolveSqliteTranscriptArchiveDirectory(resolved),
           removals,
         };
-        if (reclamationOptions) {
+        if (reclamationOptions && execution) {
           await prepareSessionEntryReplacementDatabase(
             reclamationOptions,
             () => execution?.assertCurrent(),
