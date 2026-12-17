@@ -8,7 +8,7 @@ import {
   listenLoopback,
 } from "../../test/helpers/gateway-integration-fixtures.js";
 import { TEST_TLS_CERT_PEM, TEST_TLS_KEY_PEM } from "../../test/helpers/tls-fixture.js";
-import { encodePairingSetupCode } from "../pairing/setup-code.js";
+import { decodePairingSetupCode, encodePairingSetupCode } from "../pairing/setup-code.js";
 import {
   FULL_ACCESS_PAIRING_SETUP_BOOTSTRAP_PROFILE,
   PAIRING_SETUP_BOOTSTRAP_PROFILE,
@@ -234,6 +234,20 @@ describe("registerQrCli", () => {
     await runQr(["--json"]);
 
     expect(parseLastLoggedQrJson().gatewayUrl).toBe("ws://192.168.1.10:19001");
+  });
+
+  it("keeps the explicit default WebSocket port in the QR setup code", async () => {
+    const { gateway } = createTokenGatewayConfig("192.168.1.10");
+    loadConfig.mockReturnValue({ gateway: { ...gateway, port: 80 } });
+    vi.stubEnv("OPENCLAW_GATEWAY_PORT", "");
+    const gatewayLock = await import("../infra/gateway-lock.js");
+    using _ = vi.spyOn(gatewayLock, "readActiveGatewayLockPort").mockResolvedValue(undefined);
+
+    await runQr(["--json"]);
+
+    const payload = parseLastLoggedQrJson();
+    expect(payload.gatewayUrl).toBe("ws://192.168.1.10:80");
+    expect(decodePairingSetupCode(payload.setupCode ?? "").url).toBe("ws://192.168.1.10:80");
   });
 
   it("does not issue a setup code pinned to a certificate the listener does not serve", async () => {

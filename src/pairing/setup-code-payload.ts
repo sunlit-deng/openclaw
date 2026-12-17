@@ -61,7 +61,15 @@ function parseNormalizedGatewayUrl(raw: string, pathMode: PairingUrlPathMode): s
     if (!host) {
       return null;
     }
-    const port = parsed.port ? `:${parsed.port}` : "";
+    const authority = raw.match(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/)?.[1];
+    const hostAuthority = authority?.slice(authority.lastIndexOf("@") + 1);
+    const explicitPort = hostAuthority?.match(/:(\d+)$/)?.[1];
+    // URL.port omits ws:80, but mobile pairing clients may need that configured port.
+    const port = parsed.port
+      ? `:${parsed.port}`
+      : resolvedScheme === "ws" && explicitPort !== undefined && Number(explicitPort) === 80
+        ? ":80"
+        : "";
     const contextPath =
       pathMode === "origin-only" || parsed.pathname === "/" ? "" : parsed.pathname;
     return `${resolvedScheme}://${host}${port}${contextPath}`;

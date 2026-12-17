@@ -186,6 +186,15 @@ it.each<[Config, Options | undefined, string | Expected]>([
   expect(noDiscovery).not.toHaveBeenCalled();
 });
 
+it("preserves an explicitly configured WebSocket port 80 in the pairing URL", async () => {
+  const host = "192.168.1.20";
+  await checkSetup(
+    config({ bind: "lan", port: 80 }),
+    { url: `ws://${host}:80`, urlSource: "gateway.bind=lan", ...limited },
+    { networkInterfaces: () => ipv4(host) },
+  );
+});
+
 it.each([
   { profile: { roles: ["node"], scopes: [] }, access: "node" as const },
   { profile: VOICE_NODE_PAIRING_SETUP_BOOTSTRAP_PROFILE, access: "limited" as const },
