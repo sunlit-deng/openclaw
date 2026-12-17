@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "6ff6391fcc74574b48ee431b6fbf27b705c45797",
+  "base": "1a6a45c2236ff57fbb93f744c072cb3bc0d64b08",
+  "tests": [
+    "src/commands/status.update-ledger.test.ts"
+  ],
+  "proofSha256": "2d0e03c8ca7a2d42f5c0b413cb55425a43af18c223fee550ebd23c2fb5ced6c9"
+}
