@@ -62,9 +62,11 @@ run, `lastRun` retains the failed step and lock reason code. A failure before ru
 admission does not replace earlier history.
 
 On an installation that keeps releases behind a linked package path, status
-lists the active release and each retained release with its version and build,
-and marks releases a running Gateway still uses. JSON reports them as
-`packageReleases`. See
+lists each release with its version and build, and marks releases a running
+Gateway still uses. When the resident launcher selection is available, its row
+is labeled `Active release` and the selected package directory is labeled
+`Release directory`. Without that selection, the package directory remains
+labeled `Active release`. JSON reports the entries as `packageReleases`. See
 [release directories](/cli/update/how-updates-run#release-directories-on-openclaw-owned-prefixes).
 
 When a package publication journal no longer matches its installation, status

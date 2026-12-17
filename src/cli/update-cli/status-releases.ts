@@ -133,6 +133,7 @@ export async function inspectUpdateReleaseStatus({
         undefined,
       )
     : undefined;
+  const selectedReleaseLabel = releaseStatus ? "Release directory" : "Active release";
   const releaseRows = [
     ...(releaseStatus
       ? [
@@ -141,7 +142,7 @@ export async function inspectUpdateReleaseStatus({
             Value: `${releaseStatus.cli.version} · build ${releaseStatus.cli.build ?? "unknown"} · ${releaseStatus.cli.source}`,
           },
           {
-            Item: "Active release",
+            Item: "Resident launcher",
             Value: `${releaseStatus.selectedRelease.version ?? "unknown"} · build ${releaseStatus.selectedRelease.build ?? "unknown"} · resident launcher (selected)`,
           },
           {
@@ -176,7 +177,7 @@ export async function inspectUpdateReleaseStatus({
       ? [{ Item: "Package recovery", Value: packageActivationError }]
       : []),
     ...packageReleases.map((release) => ({
-      Item: release.selected ? "Active release" : "Retained release",
+      Item: release.selected ? selectedReleaseLabel : "Retained release",
       Value: `${release.id} · version ${release.version ?? "unknown"} · build ${release.build ?? "unknown"}${release.leased ? " · in use" : ""}`,
     })),
   ];
