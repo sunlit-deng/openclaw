@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "547b268155b496f3634c30c9e559b74e43ba5dba",
+  "base": "7da08a5324d4039c8885b60f46500623808723d4",
+  "tests": [
+    "src/cli/update-cli/status.test.ts"
+  ],
+  "proofSha256": "91e30eed5dc74d083a9b7f15206a78e12abba776d5d46a8b2419d36c2ae6c1cf"
+}
