@@ -1,25 +1,111 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { afterEach, expect, it, vi } from "vitest";
+import { withDoctorSqliteMaintenanceLock } from "../../commands/doctor-sqlite-maintenance-lock.js";
+import { runSessionsCleanup } from "../../config/sessions/cleanup-service.js";
+import { resolveSessionArtifactCanonicalPathsForEntry } from "../../config/sessions/disk-budget.js";
 import { readSessionArchiveText } from "../../../test/helpers/session-archive.js";
 import { observeHostDataSql } from "../../../test/helpers/sqlite-statement-execution-counter.js";
 import { createNativeSessionCommitFinalizer } from "../../agents/harness/native-session/deletion-participant.js";
 import * as admission from "../../infra/sqlite-worker-operation-admission.js";
 import { preparePluginStateRead } from "../../plugin-sdk/plugin-state-runtime.js";
+import { withPluginRuntimeRegistryScope } from "../../plugins/runtime/gateway-request-scope.js";
 import { capturePluginStateNativeBindingFacts } from "../../plugin-state/plugin-state-native-binding-facts.js";
 import { createPluginStateKeyedStoreV2 } from "../../plugin-state/plugin-state-store.js";
 import { capturePluginStateNativeBindingStore } from "../../plugin-state/plugin-state-store.native-binding.js";
 import { onSessionIdentityMutation } from "../../sessions/session-lifecycle-events.js";
 import * as execution from "../../state/openclaw-agent-execution.js";
+import { createOpenClawDatabaseMaintenanceScope } from "../../state/openclaw-state-db-async-lifecycle.js";
 import * as native from "./session-native-binding.execution.test-support.js";
+import { resolveSqliteTargetFromSessionStorePath } from "./session-sqlite-target.js";
 import { withNativeBindingFixture } from "./session-native-binding.test-support.js";
 
 afterEach(() => vi.restoreAllMocks());
 type Fixture = Parameters<Parameters<typeof withNativeBindingFixture>[1]>[0];
 const withCodex = (run: (fixture: Fixture) => Promise<void>, mode?: "worker" | "legacy") =>
   withNativeBindingFixture("codex", run, mode);
+
+async function withOfflineSchemaMaintenance<T>(
+  env: NodeJS.ProcessEnv,
+  protectedPath: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  return await withDoctorSqliteMaintenanceLock({
+    env,
+    operation: "native session cleanup test",
+    protectedPaths: [protectedPath],
+    run: async (authority) => {
+      const maintenance = createOpenClawDatabaseMaintenanceScope({
+        schemaMaintenance: true,
+        assertOwnerCurrent: authority.assertCurrent,
+      });
+      try {
+        return await maintenance.run(run);
+      } finally {
+        await maintenance.close();
+      }
+    },
+  });
+}
+
+function cleanupMissingCodexSession(fixture: Fixture) {
+  const storePath = path.join(
+    path.dirname(path.dirname(fixture.scope.storePath)),
+    "sessions",
+    "sessions.json",
+  );
+  expect(
+    path.resolve(
+      resolveSqliteTargetFromSessionStorePath(storePath, {
+        agentId: fixture.scope.agentId,
+        env: fixture.scope.env,
+      }).path,
+    ),
+  ).toBe(path.resolve(fixture.scope.storePath));
+  const entry = fixture.readEntry();
+  if (!entry) {
+    throw new Error("Codex cleanup fixture omitted its session entry");
+  }
+  const [transcriptPath] = resolveSessionArtifactCanonicalPathsForEntry({
+    sessionsDir: path.dirname(storePath),
+    entry,
+  });
+  if (!transcriptPath) {
+    throw new Error("Codex cleanup fixture omitted its transcript path");
+  }
+  rmSync(transcriptPath, { force: true });
+  const target = { agentId: fixture.scope.agentId, storePath };
+  const cfg = {
+    agents: {
+      defaults: { workspace: path.dirname(storePath) },
+      entries: { main: { workspace: path.dirname(storePath) } },
+    },
+    session: {
+      maintenance: {
+        mode: "enforce" as const,
+        pruneAfter: "30d",
+        preserveRecent: false,
+        maxDiskBytes: false,
+      },
+    },
+  };
+  return withOfflineSchemaMaintenance(fixture.scope.env, fixture.scope.storePath, () =>
+    withPluginRuntimeRegistryScope(fixture.registry, () =>
+      runSessionsCleanup({
+        cfg,
+        opts: {
+          agent: fixture.scope.agentId,
+          store: storePath,
+          enforce: true,
+          fixMissing: true,
+        },
+        targets: [target],
+      }),
+    ),
+  );
+}
 
 it.each(["sibling", "retired", "absent", "stale"] as const)(
   "handles a %s Codex binding through the host worker",
@@ -50,6 +136,32 @@ it.each(["sibling", "retired", "absent", "stale"] as const)(
         expect(bindingStore.lookup(siblingKey)).toEqual(binding);
       }
     }),
+);
+
+it("settles Codex V2 bindings during offline sessions cleanup", () =>
+  withCodex(async (fixture) => {
+    const result = await cleanupMissingCodexSession(fixture);
+    expect(result.appliedSummaries[0]).toMatchObject({ missing: 1, afterCount: 0 });
+    expect([fixture.readEntry(), fixture.readBinding()]).toEqual([undefined, undefined]);
+  }),
+);
+
+it("restores Codex V2 bindings when offline sessions cleanup rolls back", () =>
+  withCodex(async (fixture) => {
+    const before = [fixture.readEntry(), fixture.readBinding()];
+    const failure = new Error("synthetic offline binding commit refusal");
+    const injected = vi.fn();
+    native.observeNativeGrants(admission, (request, facts) => {
+      if (request.stage === "commit" && facts.kind === "session-native-binding") {
+        injected();
+        expect(fixture.readBinding()).toBeUndefined();
+        throw failure;
+      }
+    });
+    await expect(cleanupMissingCodexSession(fixture)).rejects.toThrow();
+    expect(injected).toHaveBeenCalledTimes(1);
+    expect([fixture.readEntry(), fixture.readBinding()]).toEqual(before);
+  }),
 );
 
 it("uses each installed plugin owner's packaged codec during real binding deletion", () =>
