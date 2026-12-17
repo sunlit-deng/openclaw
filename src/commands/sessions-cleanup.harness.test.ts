@@ -211,6 +211,40 @@ it("refuses an owned store, permits preview, and cleans only after exclusive adm
   });
 });
 
+it("keeps synchronous harness deletion callbacks on offline missing-session cleanup", async () => {
+  await withOpenClawTestState({ label: "offline-missing-harness-cleanup" }, async (state) => {
+    const bundledRoot = state.path("bundled-plugins");
+    const { owner } = writeCleanupPlugins(bundledRoot);
+    vi.stubEnv("OPENCLAW_DISABLE_BUNDLED_PLUGINS", undefined);
+    vi.stubEnv("OPENCLAW_BUNDLED_PLUGINS_DIR", bundledRoot);
+    const sessionKey = "agent:main:hook:missing-cleanup";
+    const { scope, read, cleanup } = cleanupFixture(state, sessionKey, {
+      enabled: true,
+      allow: [owner.id],
+      entries: { [owner.id]: { enabled: true } },
+      load: { paths: [owner.file] },
+      slots: { memory: "none" },
+    });
+    const sessionId = "missing-cleanup-session";
+    await replaceSessionEntry(scope, {
+      sessionId,
+      updatedAt: Date.now(),
+      agentHarnessId: HARNESS_ID,
+    });
+    const bindings = createPluginStateSyncKeyedStore<{ threadId: string }>(
+      owner.id,
+      STORE_OPTIONS,
+    );
+    const bindingKey = JSON.stringify(["main", sessionKey, sessionId]);
+    bindings.register(bindingKey, { threadId: "removed-thread" });
+
+    await cleanup({ json: true, fixMissing: true });
+
+    expect(read()).toBeUndefined();
+    expect(bindings.lookup(bindingKey)).toBeUndefined();
+  });
+});
+
 it.each([
   { label: "recorded", metadata: "recorded", activation: "enabled" },
   { label: "legacy", metadata: "legacy", activation: "enabled" },
