@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "61149afe6c7b9536209edc0bfb7df294bdcbc6b6",
+  "base": "d30cf0fe75d90bc10fb1ba4ce37feab307d24c36",
+  "tests": [
+    "src/gateway/github-publication-first-branch.test.ts",
+    "src/gateway/github-publication-publish.test.ts",
+    "src/gateway/github-publication.test.ts",
+    "src/gateway/github-publication-participation.test.ts",
+    "src/gateway/github-repository-publication-restart.test.ts"
+  ],
+  "proofSha256": "7eb492700c68c60cd39652496b4438ccf8445c4ea5a99c2085240782c8705980"
+}
