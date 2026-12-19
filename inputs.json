@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "a85161be76976f5cab0c41b828abff3796563959",
+  "base": "f8b01d23ee1bea45eac905001fd11bdafe5aad3d",
+  "tests": [
+    "src/cli/gateway-cli/register.option-collisions.test.ts"
+  ],
+  "proofSha256": "437b3e289131423cf8b0b5239fa5ad37f2e7f69e4a2273978b5e18a2cdf1c191"
+}
