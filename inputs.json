@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "native-macos-focused",
+  "head": "2fdd2feec7e9ad4ad769681a68059a466bb9290a",
+  "base": "45775e0675cde12bc6f87369e849d100f615f78c",
+  "tests": [
+    "extensions/codex/src/app-server/transport-process-registration.test.ts"
+  ],
+  "proofSha256": "a26871312c3d83e2fe76dc4d9e3b3c6e2926244b5df93625e518be8c23ba81b6"
+}
