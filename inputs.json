@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "targeted-ui",
+  "head": "ad8847979fde5a8de9e1c5cdb793b94fb061b635",
+  "base": "f228383cdeda0176c23bc2aab8cc2d9d273c72dc",
+  "tests": [
+    "ui/src/components/option-card.browser.test.tsx"
+  ],
+  "proofSha256": "9fa99edcf39c06e8b978d3818c5d1fd44a6891e6bac4819583fea99f9ef1e944"
+}
