@@ -418,10 +418,32 @@ export function registerGatewayCli(program: Command) {
           const obj: Record<string, unknown> =
             result && typeof result === "object" ? (result as Record<string, unknown>) : {};
           const durationMs = typeof obj.durationMs === "number" ? obj.durationMs : null;
-          defaultRuntime.log(colorize(rich, theme.heading, "Gateway Health"));
-          defaultRuntime.log(
-            `${colorize(rich, theme.success, "OK")}${durationMs != null ? ` (${durationMs}ms)` : ""}`,
+          const childRuntime =
+            obj.childRuntime && typeof obj.childRuntime === "object"
+              ? (obj.childRuntime as { available?: unknown })
+              : undefined;
+          const workerRuntimeUnavailable = childRuntime?.available === false;
+          const coreNotReady = obj.coreReady === false;
+          const degraded = workerRuntimeUnavailable || coreNotReady;
+          const healthHeadline = colorize(
+            rich,
+            degraded ? theme.error : theme.success,
+            degraded ? "DEGRADED" : "OK",
           );
+          const healthDuration = durationMs == null ? "" : ` (${durationMs}ms)`;
+          defaultRuntime.log(colorize(rich, theme.heading, "Gateway Health"));
+          defaultRuntime.log(`${healthHeadline}${healthDuration}`);
+          if (workerRuntimeUnavailable) {
+            defaultRuntime.log(
+              colorize(
+                rich,
+                theme.error,
+                "Worker runtime is unavailable. Restart the Gateway to restore execution.",
+              ),
+            );
+          } else if (coreNotReady) {
+            defaultRuntime.log(colorize(rich, theme.error, "Gateway core is not ready for execution."));
+          }
           if (obj.channels && typeof obj.channels === "object") {
             for (const line of formatHealthChannelLines(obj as HealthSummary)) {
               defaultRuntime.log(styleHealthChannelLine(line, rich));

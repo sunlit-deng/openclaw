@@ -280,6 +280,39 @@ describe("gateway register option collisions", () => {
       ),
     );
   });
+
+  it("marks a reachable Gateway as degraded when its worker runtime is unavailable", async () => {
+    callGatewayCli.mockResolvedValueOnce({
+      ok: true,
+      durationMs: 3,
+      coreReady: false,
+      childRuntime: { execPath: "[redacted]", available: false },
+    });
+
+    await parse("health");
+
+    const lines = defaultRuntime.log.mock.calls.map(([line]) => stripAnsi(String(line)));
+    expect(lines).toContain("DEGRADED (3ms)");
+    expect(lines).toContain(
+      "Worker runtime is unavailable. Restart the Gateway to restore execution.",
+    );
+    expect(lines).not.toContain("OK (3ms)");
+  });
+
+  it("keeps the OK headline when the Gateway is ready to execute", async () => {
+    callGatewayCli.mockResolvedValueOnce({
+      ok: true,
+      durationMs: 3,
+      coreReady: true,
+      childRuntime: { execPath: "[redacted]", available: true },
+    });
+
+    await parse("health");
+
+    const lines = defaultRuntime.log.mock.calls.map(([line]) => stripAnsi(String(line)));
+    expect(lines).toContain("OK (3ms)");
+    expect(lines).not.toContain("DEGRADED (3ms)");
+  });
 });
 
 describe("gateway restart-handoff commands", () => {
