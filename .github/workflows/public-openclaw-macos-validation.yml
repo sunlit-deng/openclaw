@@ -1,0 +1,57 @@
+name: OpenClaw public native macOS validation
+on:
+  push:
+    branches: ['auto-pr-validation/**']
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'sunlit-deng/openclaw'
+    name: Validate (${{ matrix.side }})
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, candidate]
+    steps:
+      - name: Checkout reviewed validation plan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.24.0
+
+      - name: Verify plan and native runner
+        shell: bash
+        env:
+          PROOF_SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${SSH_AUTH_SOCK:-}"
+          node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const x = JSON.parse(fs.readFileSync("inputs.json", "utf8"));
+            const proof = fs.readFileSync("proof.sh");
+            if (x.schemaVersion !== 1 || x.repository !== "sunlit-deng/openclaw"
+                || x.profile !== "native-macos-focused"
+                || !/^[a-f0-9]{40}$/.test(x.head) || !/^[a-f0-9]{40}$/.test(x.base)
+                || !["base", "candidate"].includes(process.env.PROOF_SIDE)
+                || JSON.stringify(x.tests) !== JSON.stringify(["extensions/codex/src/app-server/transport-process-registration.test.ts"])
+                || crypto.createHash("sha256").update(proof).digest("hex") !== x.proofSha256) process.exit(1);
+            console.log(JSON.stringify({ side: process.env.PROOF_SIDE, head: x.head, base: x.base, tests: x.tests }));
+          '
+
+      - name: Run native focused proof
+        shell: bash
+        env:
+          PROOF_SIDE: ${{ matrix.side }}
+        run: bash -euo pipefail proof.sh
