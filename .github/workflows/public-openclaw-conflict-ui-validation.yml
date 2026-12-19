@@ -1,0 +1,88 @@
+name: OpenClaw public conflict UI validation
+on:
+  push:
+    branches: ['auto-pr-validation/**']
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'sunlit-deng/openclaw'
+    name: Validate (${{ matrix.side }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, candidate]
+    steps:
+      - name: Checkout reviewed validation plan
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Run isolated focused validation
+        shell: bash
+        env:
+          PROOF_SIDE: ${{ matrix.side }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          stop_token="$(cat /proc/sys/kernel/random/uuid)"
+          echo "::stop-commands::$stop_token"
+          docker build --pull --tag openclaw-conflict-ui-validation - <<'DOCKER'
+          FROM node:24.22.1-trixie
+          RUN apt-get update && apt-get install -y --no-install-recommends \
+            libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libcups2t64 libdbus-1-3 \
+            libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 \
+            libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+            fonts-liberation && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker run --rm -i --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$work,dst=/work" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/inputs.json,dst=/inputs.json,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/proof.sh,dst=/proof.sh,readonly" \
+            -e HOME=/work/home -e CI=true -e PROOF_SIDE \
+            openclaw-conflict-ui-validation bash -euo pipefail -s <<'SH'
+          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${SSH_AUTH_SOCK:-}"
+          test ! -e /var/run/docker.sock
+          mkdir -p "$HOME" /work/repo /work/bin
+          node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const x = JSON.parse(fs.readFileSync("/inputs.json", "utf8"));
+            if (x.schemaVersion !== 1 || x.repository !== "sunlit-deng/openclaw"
+                || x.profile !== "conflict-ui-focused"
+                || !/^[a-f0-9]{40}$/.test(x.head) || !/^[a-f0-9]{40}$/.test(x.base)
+                || !["base", "candidate"].includes(process.env.PROOF_SIDE)
+                || JSON.stringify(x.tests) !== JSON.stringify([
+                  "ui/src/components/session-organizer-batch-mutations.test.ts",
+                  "ui/src/pages/chat/chat-history-subscription-admission.test.ts",
+                  "ui/src/lib/sessions/session-patch-owner-params.test.ts"
+                ])
+                || crypto.createHash("sha256").update(fs.readFileSync("/proof.sh")).digest("hex") !== x.proofSha256) process.exit(1);
+            fs.writeFileSync("/work/target", process.env.PROOF_SIDE === "base" ? x.base : x.head);
+          '
+          target="$(cat /work/target)"
+          cd /work/repo
+          git init -q
+          if [[ "$PROOF_SIDE" == base ]]; then
+            git remote add origin https://github.com/openclaw/openclaw.git
+          else
+            git remote add origin https://github.com/sunlit-deng/openclaw.git
+          fi
+          git fetch -q --no-tags --depth=64 --filter=blob:none origin "$target"
+          test "$(git rev-parse FETCH_HEAD)" = "$target"
+          git switch -q --detach "$target"
+          export PATH=/work/bin:$PATH
+          corepack enable --install-directory /work/bin
+          corepack prepare pnpm@12.15.0 --activate
+          test "$(pnpm --version)" = 12.15.0
+          pnpm install --frozen-lockfile --store-dir /work/store
+          export PLAYWRIGHT_BROWSERS_PATH=/work/browsers
+          bash -euo pipefail /proof.sh
+          SH
+          echo "::$stop_token::"
