@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "profile": "changed",
+  "head": "689059f20053298cb38d348954cc1ba89f3460ed",
+  "base": "37c2929127d3fc3b20c459920d68892085aafe0b",
+  "tests": [
+    "src/agents/worktrees/snapshot-inventory.test.ts"
+  ],
+  "proofSha256": "dbd718e57f40d9c32b7906a8ac6dc4d9894578b46a9b84ba7e73815b8b4b3277"
+}
