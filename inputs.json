@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "conflict-ui-focused",
+  "head": "b4831083faf59cc54ae821b587ba737c7bd84915",
+  "base": "9b8617f5c71ba16f61b4c3b2a4212d85e08192b9",
+  "tests": [
+    "ui/src/components/session-organizer-batch-mutations.test.ts",
+    "ui/src/pages/chat/chat-history-subscription-admission.test.ts",
+    "ui/src/lib/sessions/session-patch-owner-params.test.ts"
+  ],
+  "proofSha256": "a79c34a98fe4efe108bbaf7a3d13d0f92157fe97352caf4399b7739ea06c2936"
+}
