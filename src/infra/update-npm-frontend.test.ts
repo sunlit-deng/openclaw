@@ -10,14 +10,16 @@ import { resolveNpmGlobalPrefixLayoutFromPrefix } from "./update-npm-prefix.js";
 const dirs = useAutoCleanupTempDirTracker(afterEach);
 
 // A managed release serving from <state>/git-install, with frontends that forward to its launcher.
-async function resolveWithForwardingFrontends(managers: Array<"npm" | "bun">) {
+async function resolveWithForwardingFrontends(managers: Array<"npm" | "pnpm" | "bun">) {
   const base = dirs.make("openclaw-package-frontend-");
   const stateDir = path.join(base, "state");
   const bunInstall = path.join(base, "bun");
+  const pnpmGlobalRoot = path.join(base, "pnpm", "global", "v11", "node_modules");
   const npmPrefix = path.join(base, "npm-prefix");
   const roots = {
     npm: path.join(resolveNpmGlobalPrefixLayoutFromPrefix(npmPrefix).globalRoot, "openclaw"),
     bun: path.join(bunInstall, "install", "global", "node_modules", "openclaw"),
+    pnpm: path.join(pnpmGlobalRoot, "openclaw"),
   };
   const gitInstall = path.join(stateDir, "git-install");
   const releaseRoot = path.join(gitInstall, "releases", "2026.12.11", "openclaw");
@@ -37,9 +39,9 @@ async function resolveWithForwardingFrontends(managers: Array<"npm" | "bun">) {
   const result = await withEnvAsync(
     { OPENCLAW_STATE_DIR: stateDir, BUN_INSTALL: bunInstall, BUN_INSTALL_GLOBAL_DIR: undefined },
     () =>
-      resolveServingPackageFrontend(releaseRoot, 1000, async () => ({
+      resolveServingPackageFrontend(releaseRoot, 1000, async (argv) => ({
         code: 0,
-        stdout: `${npmPrefix}\n`,
+        stdout: `${argv[0] === "pnpm" ? pnpmGlobalRoot : npmPrefix}\n`,
         stderr: "",
       })),
   );
@@ -52,8 +54,13 @@ describe("resolveServingPackageFrontend", () => {
     expect(result).toEqual({ manager: "bun", frontend: roots.bun });
   });
 
+  it("finds a pnpm global package that forwards to the serving release", async () => {
+    const { result, roots } = await resolveWithForwardingFrontends(["pnpm"]);
+    expect(result).toEqual({ manager: "pnpm", frontend: roots.pnpm });
+  });
+
   it("keeps the npm global package when it forwards to the serving release", async () => {
-    const { result, roots } = await resolveWithForwardingFrontends(["npm", "bun"]);
+    const { result, roots } = await resolveWithForwardingFrontends(["npm", "pnpm", "bun"]);
     expect(result).toEqual({ manager: "npm", frontend: roots.npm });
   });
 });
