@@ -7,5 +7,5 @@
   "tests": [
     "extensions/codex/src/app-server/transport-process-registration.test.ts"
   ],
-  "proofSha256": "77cce1f493e87d892a0247d05f921707d9cd0f831645ed6903b97523b0558e22"
+  "proofSha256": "41e2ba3b06c31df0dce8e8be7a16eaf42766bdfdabe8534b462234522c6137f0"
 }
