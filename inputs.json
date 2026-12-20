@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "changed",
+  "head": "237678e5ff532ada640c0cdebb7cc3744553f95d",
+  "base": "eb8bb53fdb14e0544cd729ba0387dfe0a6df420f",
+  "tests": [
+    "src/agents/worktrees/snapshot-inventory.test.ts"
+  ],
+  "proofSha256": "dbd718e57f40d9c32b7906a8ac6dc4d9894578b46a9b84ba7e73815b8b4b3277"
+}
