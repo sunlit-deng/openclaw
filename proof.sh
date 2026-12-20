@@ -77,9 +77,13 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createPluginStateSyncKeyedStore } from "openclaw/plugin-sdk/plugin-state-store-runtime";
 import { prepareCodexAppServerProcessRegistration } from "../extensions/codex/src/app-server/transport-process-registration.js";
+import {
+  DarwinProcessInspectionError,
+  readDarwinProcessSnapshot,
+} from "../src/process/darwin-process-inspection.js";
 
 const options = {
   namespace: "app-server-processes",
@@ -87,7 +91,7 @@ const options = {
   overflowPolicy: "reject-new",
 } as const;
 
-async function runCase(childPid: number, label: string) {
+async function runCase(parentPid: number, childPid: number, label: string) {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-203395-proof-"));
   const previous = process.env.OPENCLAW_STATE_DIR;
   process.env.OPENCLAW_STATE_DIR = root;
@@ -106,7 +110,7 @@ async function runCase(childPid: number, label: string) {
     const command = "/opt/codex app-server --listen stdio://";
     const startedAt = "Thu Jan 1 00:00:00 1970";
     store.register("stale-parent", {
-      parent: { pid: 1, pgid: 1, startedAt },
+      parent: { pid: parentPid, pgid: parentPid, startedAt },
       child: {
         pid: childPid,
         pgid: childPid,
@@ -137,6 +141,29 @@ async function runCase(childPid: number, label: string) {
       process.env.OPENCLAW_STATE_DIR = previous;
     }
   }
+}
+
+async function findUnreadableParentPid(): Promise<number> {
+  const processRows = execFileSync("/bin/ps", ["-axo", "pid=,uid="], { encoding: "utf8" });
+  const rootPids = processRows
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([pid, uid]) => Number.isInteger(pid) && pid! > 1 && uid === 0)
+    .map(([pid]) => pid!);
+  const candidates = [...new Set([1, ...rootPids])].filter((pid) => pid !== process.pid);
+  for (const pid of candidates) {
+    try {
+      await readDarwinProcessSnapshot(performance.now() + 1000, [pid]);
+    } catch (error) {
+      if (error instanceof DarwinProcessInspectionError && error.reason === "permission") {
+        return pid;
+      }
+      if (error instanceof DarwinProcessInspectionError && error.reason === "deadline") {
+        throw error;
+      }
+    }
+  }
+  throw new Error("no live system process had a permission-denied native identity");
 }
 
 async function createExitedPid(): Promise<number> {
@@ -176,17 +203,18 @@ if (!["base", "candidate"].includes(side ?? "") || !head || !base) {
   throw new Error("expected exact proof side, head, and base");
 }
 
+const parentPid = await findUnreadableParentPid();
 const absentPid = await createExitedPid();
-const absent = await runCase(absentPid, "stale-registration-with-absent-child");
+const absent = await runCase(parentPid, absentPid, "stale-registration-with-absent-child");
 const live = await createLivePid();
 let control;
 try {
-  control = await runCase(live.pid!, "stale-registration-with-live-child-control");
+  control = await runCase(parentPid, live.pid!, "stale-registration-with-live-child-control");
 } finally {
   live.kill("SIGTERM");
 }
 
-const result = { side, base, head, absent, control };
+const result = { side, base, head, parentInspection: "permission-denied", absent, control };
 console.log(JSON.stringify(result));
 const absentMatches = side === "candidate"
   ? absent.status === "fulfilled" && absent.preserved === false
