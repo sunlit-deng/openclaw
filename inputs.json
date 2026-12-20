@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "sunlit-deng/openclaw",
-  "profile": "conflict-ui-focused",
+  "profile": "changed",
   "head": "75c56dc0acdc0d531ff61decd91302423e5a9d87",
   "base": "c55d506da73161c54c2359cda58ce393be35a002",
   "tests": [
