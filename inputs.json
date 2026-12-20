@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "profile": "changed",
-  "head": "689059f20053298cb38d348954cc1ba89f3460ed",
-  "base": "37c2929127d3fc3b20c459920d68892085aafe0b",
+  "head": "105b1def007449ea70e9b4ae04a74cd5302c8f94",
+  "base": "eb8bb53fdb14e0544cd729ba0387dfe0a6df420f",
   "tests": [
     "src/agents/worktrees/snapshot-inventory.test.ts"
   ],
