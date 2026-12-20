@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "187f534765c073f4f0a04db8635aafdfd5491d41",
+  "base": "74129cdef5d12ff004f2cfb1e372793a2537e557",
+  "tests": [
+    "src/infra/update-npm-frontend.test.ts"
+  ],
+  "proofSha256": "e7582ec1f60576502b5d3950b0b84605f6d6b473beb0d09322936d6cd1e65faa"
+}
