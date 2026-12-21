@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "changed",
+  "head": "73ad68ad7fbedc8ddbb81d348554012afe5deb30",
+  "base": "4facce3ad9be3b9d8016a9ddc647b51c3cfc90be",
+  "tests": [
+    "src/config/sessions/session-cold-storage-prepare-process.test.ts"
+  ],
+  "proofSha256": "4a078ccd8d1f9ff736925c407a45085ac93d0562503cef63d6b877de51796c0e"
+}
