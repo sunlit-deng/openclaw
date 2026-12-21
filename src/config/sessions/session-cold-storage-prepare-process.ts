@@ -22,6 +22,42 @@ export type ColdPreparationReply =
   | { type: "archive-temporary-file"; filePath: string; retained: boolean }
   | { type: "error"; message: string };
 
+function pipeBrokerStderr(child: ChildProcess): () => void {
+  const stderr = child.stderr;
+  if (!stderr) {
+    return () => {};
+  }
+
+  const destination = process.stderr;
+  const pipe = () => stderr.pipe(destination, { end: false });
+  const maxListeners = destination.getMaxListeners();
+  if (maxListeners === 0) {
+    pipe();
+    return () => stderr.unpipe(destination);
+  }
+
+  const requiredListeners = Math.max(
+    maxListeners,
+    destination.listenerCount("unpipe") + 1,
+    destination.listenerCount("error") + 1,
+    destination.listenerCount("close") + 1,
+    destination.listenerCount("finish") + 1,
+    destination.listenerCount("drain") + 1,
+  );
+  if (requiredListeners === maxListeners) {
+    pipe();
+    return () => stderr.unpipe(destination);
+  }
+
+  destination.setMaxListeners(requiredListeners);
+  try {
+    pipe();
+  } finally {
+    destination.setMaxListeners(maxListeners);
+  }
+  return () => stderr.unpipe(destination);
+}
+
 export async function prepareColdArchiveInProcess(
   input: SessionColdBatchInput & { source: SessionColdSource },
   signal: AbortSignal,
@@ -70,6 +106,7 @@ export async function prepareColdArchiveInProcess(
   const stop = () => {
     child.kill("SIGKILL");
   };
+  let stopStderrPipe = () => {};
   const deadline = setTimeout(() => {
     failure ??= new Error("Cold transcript preparation timed out");
     stop();
@@ -96,7 +133,7 @@ export async function prepareColdArchiveInProcess(
       stop();
     } else if (brokerChild) {
       brokerChild.once("spawn", () => {
-        brokerChild.stderr?.pipe(process.stderr, { end: false });
+        stopStderrPipe = pipeBrokerStderr(brokerChild);
         if (!brokerChild.killed) {
           send();
         }
@@ -121,6 +158,7 @@ export async function prepareColdArchiveInProcess(
     return results;
   } finally {
     clearTimeout(deadline);
+    stopStderrPipe();
     signal.removeEventListener("abort", stop);
     await Promise.all([...paths].map((filePath) => rm(filePath, { force: true })));
   }
