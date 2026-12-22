@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "focused",
+  "head": "6ed58b1fc797211ad92ca595b3b708fe1064f1f4",
+  "base": "ca0e2cdaf5e78ff49e3479b29f0e244fd1100751",
+  "tests": [
+    "src/commands/uninstall.test.ts"
+  ],
+  "proofSha256": "f74cd6fb3a87479e4d3f7bd1e77283eff966540760c37fc91d047ef8ab3c7f44"
+}
