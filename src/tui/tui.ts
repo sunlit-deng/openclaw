@@ -226,6 +226,20 @@ export function resolveInitialTuiAgentId(params: {
   if (explicitAgentId) {
     return explicitAgentId;
   }
+  const persistedOwner = initialSessionInput
+    ? resolvePersistedSessionStoreOwnerForKey(params.cfg, initialSessionInput)
+    : undefined;
+  if (
+    initialSessionInput &&
+    initialSessionInput.toLowerCase() !== "global" &&
+    persistedOwner?.kind === "none"
+  ) {
+    const cwd = tryProcessCwd();
+    const inferredFromWorkspace = cwd ? resolveAgentIdByWorkspacePath(params.cfg, cwd) : null;
+    if (inferredFromWorkspace) {
+      return inferredFromWorkspace;
+    }
+  }
   const effectiveUnscopedSessionKey = initialSessionInput
     ? initialSessionInput
     : params.cfg.session?.scope === "global"

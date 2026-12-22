@@ -80,6 +80,25 @@ describe("resolveInitialTuiAgentId", () => {
     ).toBe(expected);
   });
 
+  it.each(["notes", "main"])("resolves unscoped session %s from the workspace", (session) => {
+    vi.spyOn(process, "cwd").mockReturnValue("/tmp/openclaw/projects/ops/src");
+    expect(resolveInitialTuiAgentId({ cfg, initialSessionInput: session })).toBe("ops");
+  });
+
+  it("keeps the persisted fixed-store owner for an unscoped named session", () => {
+    vi.spyOn(process, "cwd").mockReturnValue("/tmp/openclaw");
+    const restartConfig: OpenClawConfig = {
+      session: { store: "/tmp/shared.sqlite" },
+      agents: {
+        ownership: "explicit",
+        defaults: { sessionStore: { agentId: "ops" } },
+        entries: { main: {}, ops: {} },
+      },
+    };
+
+    expect(resolveInitialTuiAgentId({ cfg: restartConfig, initialSessionInput: "notes" })).toBe("ops");
+  });
+
   it("falls back when the working directory was deleted", () => {
     vi.spyOn(process, "cwd").mockImplementation(() => {
       throw new Error("ENOENT: uv_cwd");
