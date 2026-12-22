@@ -80,6 +80,11 @@ describe("resolveInitialTuiAgentId", () => {
     ).toBe(expected);
   });
 
+  it.each(["notes", "main"])("resolves unscoped session %s from the workspace", (session) => {
+    vi.spyOn(process, "cwd").mockReturnValue("/tmp/openclaw/projects/ops/src");
+    expect(resolveInitialTuiAgentId({ cfg, initialSessionInput: session })).toBe("ops");
+  });
+
   it("falls back when the working directory was deleted", () => {
     vi.spyOn(process, "cwd").mockImplementation(() => {
       throw new Error("ENOENT: uv_cwd");

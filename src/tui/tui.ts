@@ -226,6 +226,13 @@ export function resolveInitialTuiAgentId(params: {
   if (explicitAgentId) {
     return explicitAgentId;
   }
+  if (initialSessionInput && initialSessionInput.toLowerCase() !== "global") {
+    const cwd = tryProcessCwd();
+    const inferredFromWorkspace = cwd ? resolveAgentIdByWorkspacePath(params.cfg, cwd) : null;
+    if (inferredFromWorkspace) {
+      return inferredFromWorkspace;
+    }
+  }
   const effectiveUnscopedSessionKey = initialSessionInput
     ? initialSessionInput
     : params.cfg.session?.scope === "global"
