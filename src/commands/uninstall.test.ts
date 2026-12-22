@@ -55,6 +55,48 @@ describe("uninstallCommand", () => {
     expectDataPreserved();
   });
 
+  it.each(["bare", "all"] as const)(
+    "refuses %s uninstall when stdin is not a TTY",
+    async (scope) => {
+      await withStdinIsTTY(false, async () => {
+        await expectFailure({
+          ...(scope === "all" ? { all: true } : {}),
+          yes: false,
+          nonInteractive: false,
+        });
+      });
+
+      expect(clackMocks.multiselect).not.toHaveBeenCalled();
+      expect(clackMocks.confirm).not.toHaveBeenCalled();
+      expect(cleanupCommandErrorMessages(runtime)).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("Non-interactive uninstall requires --yes."),
+        ]),
+      );
+      expectDataPreserved();
+    },
+  );
+
+  it("keeps the non-TTY dry-run --all preview prompt-free", async () => {
+    await withStdinIsTTY(false, async () => {
+      await uninstallCommand(runtime, { all: true, dryRun: true });
+    });
+
+    expect(clackMocks.multiselect).not.toHaveBeenCalled();
+    expect(clackMocks.confirm).not.toHaveBeenCalled();
+    expect(cleanupCommandLogMessages(runtime)).toContain("[dry-run] remove gateway service");
+  });
+
+  it("preserves Windows prompt selection when stdin is not a TTY", async () => {
+    using _ = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+
+    await withStdinIsTTY(false, async () => {
+      await uninstallCommand(runtime, { dryRun: true });
+    });
+
+    expect(clackMocks.multiselect).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["host", "isAbsent"],
     ["host", "isLoaded"],
@@ -170,3 +212,17 @@ describe("uninstallCommand", () => {
     );
   });
 });
+
+async function withStdinIsTTY<T>(isTTY: boolean, run: () => Promise<T>): Promise<T> {
+  const descriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: isTTY });
+  try {
+    return await run();
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(process.stdin, "isTTY", descriptor);
+    } else {
+      Reflect.deleteProperty(process.stdin, "isTTY");
+    }
+  }
+}
