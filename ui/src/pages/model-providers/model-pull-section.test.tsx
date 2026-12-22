@@ -157,6 +157,7 @@ it("shows live progress for the chosen server and refreshes models after success
       ),
     ).toBeTruthy(),
   );
+  expect(view.getByText("Find local models → Ollama")).toBeTruthy();
   expect(view.onPulled).toHaveBeenCalledOnce();
   expect(view.queryByRole("progressbar")).toBeNull();
 });
@@ -309,6 +310,7 @@ it("refreshes the section mounted when a surviving pull succeeds, not the one th
       second.getByText("qwen3.8 was pulled to llmman. The model lists on this page are refreshed."),
     ).toBeTruthy(),
   );
+  expect(second.queryByText("Find local models → Ollama")).toBeNull();
   expect(second.onPulled).toHaveBeenCalledOnce();
   expect(first.onPulled).not.toHaveBeenCalled();
 });

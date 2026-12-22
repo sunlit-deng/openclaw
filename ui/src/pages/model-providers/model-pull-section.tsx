@@ -115,10 +115,17 @@ export function createModelPullSection(gateway: ApplicationGateway) {
                 <>
                   <Show when={current().phase === "succeeded"}>
                     <InlineAlert tone="success" onDismiss={() => owner.dismiss()}>
-                      {t("modelProviders.pull.succeeded", {
-                        model: current().model,
-                        provider: providerLabel(current().provider),
-                      })}
+                      <span>
+                        {t("modelProviders.pull.succeeded", {
+                          model: current().model,
+                          provider: providerLabel(current().provider),
+                        })}
+                      </span>
+                      <Show when={current().provider === "ollama"}>
+                        <p>
+                          {t("modelProviders.catalog.discover")} → {providerLabel("ollama")}
+                        </p>
+                      </Show>
                     </InlineAlert>
                   </Show>
                   <Show when={current().phase === "failed"}>
