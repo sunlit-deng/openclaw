@@ -43,8 +43,9 @@ export async function uninstallCommand(runtime: RuntimeEnv, opts: UninstallOptio
   const scopes = new Set(
     (["service", "state", "workspace", "app"] as const).filter((scope) => opts.all || opts[scope]),
   );
-  const interactive = !opts.nonInteractive;
-  if (!interactive && !opts.yes) {
+  const interactive =
+    !opts.nonInteractive && (process.platform === "win32" || Boolean(process.stdin.isTTY));
+  if (!interactive && !opts.yes && !opts.dryRun) {
     runtime.error(
       `Non-interactive uninstall requires --yes. Preview first with ${formatCliCommand("openclaw uninstall --dry-run --all")}.`,
     );
