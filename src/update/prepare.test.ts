@@ -12,6 +12,7 @@ import * as prompts from "../commands/configure.shared.js";
 import * as nodeService from "../daemon/node-service.js";
 import * as runtimePaths from "../daemon/runtime-paths.js";
 import * as gatewayService from "../daemon/service.js";
+import * as systemdScope from "../daemon/systemd-scope.js";
 import { createMockGatewayService } from "../daemon/service.test-helpers.js";
 import { readGatewayLockProcessNamespace } from "../infra/gateway-lock-payload.js";
 import { readGatewayLockProcessStartTime } from "../infra/gateway-lock-process.js";
@@ -1297,12 +1298,29 @@ describe("package release conversion", () => {
     },
   );
 
-  it.each([false, true])(
-    "refuses an unwritable global package before preparing or forwarding it (Windows=%s)",
-    async (windows) => {
+  it.each([
+    { systemService: false, recommendsSudo: false },
+    { systemService: true, recommendsSudo: true },
+  ] as const)(
+    "refuses an unwritable global package before preparing or forwarding it (Linux, system service=$systemService)",
+    async ({ systemService, recommendsSudo }) => {
+      if (process.platform !== "linux") {
+        return;
+      }
       vi.stubEnv("OPENCLAW_STATE_DIR", path.join(root, "state"));
       const runningRoot = path.join(root, "global-package");
       await fs.mkdir(runningRoot);
+      const findSystemScope = vi
+        .spyOn(systemdScope, "findSystemdGatewayScope")
+        .mockResolvedValue(
+          systemService
+            ? {
+                scope: "system",
+                unitName: "openclaw-gateway.service",
+                unitPath: "/etc/systemd/system/openclaw-gateway.service",
+              }
+            : null,
+        );
       vi.spyOn(targets, "resolveTarget").mockResolvedValue({
         kind: "package",
         version: "2026.11.21",
@@ -1333,13 +1351,17 @@ describe("package release conversion", () => {
         ).toMatchObject({
           status: "failed",
           reason: "package-not-writable",
-          message: windows
-            ? `The global package at ${runningRoot} is not writable. Run the update as the user that owns it.`
-            : `The global package at ${runningRoot} is not writable. Run the update as the user that owns it, or, if OpenClaw runs as a system service, run: sudo openclaw update`,
+          message: `The global package at ${runningRoot} is not writable. Run the update as the user that owns it${
+            recommendsSudo
+              ? ", or, if OpenClaw runs as a system service, run: sudo openclaw update"
+              : "."
+          }`,
         });
+        expect(findSystemScope).toHaveBeenCalledTimes(1);
         expect(await fs.readdir(runningRoot)).toEqual([]);
         expect(await readTrial()).toBeNull();
       } finally {
+        findSystemScope.mockRestore();
         vi.unstubAllGlobals();
         await closeOpenClawStateDatabaseAsync();
         closeOpenClawStateDatabaseForTest();
