@@ -3,6 +3,22 @@ import { HUMAN_MENTION_CLIPBOARD_TYPE, readHumanMentions } from "./human-mention
 
 export type HumanMentionTransfer = { text: string; mentions: readonly HumanMention[] };
 
+export function inheritHumanMentionAccess(
+  mentions: readonly HumanMention[],
+  current: readonly HumanMention[],
+): HumanMention[] {
+  const accessByProfile = new Map<string, NonNullable<HumanMention["access"]>>();
+  for (const mention of current) {
+    if (mention.access) {
+      accessByProfile.set(mention.profileId, mention.access);
+    }
+  }
+  return mentions.map(({ profileId, start, end }) => {
+    const access = accessByProfile.get(profileId);
+    return access ? { profileId, start, end, access } : { profileId, start, end };
+  });
+}
+
 export function parseHumanMentionTransfer(
   text: string,
   raw: string,
