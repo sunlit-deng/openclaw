@@ -21,6 +21,7 @@ import type { HumanMention } from "../../../lib/chat/chat-types.ts";
 import {
   MENTION_AFTER,
   MENTION_BEFORE,
+  inheritHumanMentionAccess,
   parseHumanMentionTransfer,
   prepareHumanMentionPaste,
   readHumanMentionClipboard,
@@ -359,9 +360,12 @@ export function mountMentionComposerEditor(
         }
         const kept = readEditorMentions(transaction.startState, transaction.changes);
         const admitted = pasted.slice(0, Math.max(0, MAX_HUMAN_MENTIONS - kept.length));
+        const current = readHumanMentions(transaction.startState.doc.toString(), mentions()) ?? [];
         return {
           effects: restoreMentions.of(
-            [...kept, ...admitted].toSorted((left, right) => left.start - right.start),
+            inheritHumanMentionAccess([...kept, ...admitted], current).toSorted(
+              (left, right) => left.start - right.start,
+            ),
           ),
         };
       }),
