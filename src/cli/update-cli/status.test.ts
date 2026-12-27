@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { createTempDirTracker } from "../../../test/helpers/temp-dir.js";
 import * as configModule from "../../config/config.js";
+import * as systemdScope from "../../daemon/systemd-scope.js";
 import type * as GatewayCall from "../../gateway/call.js";
 import { recordDeferredPluginMigrations as recordMigrations } from "../../infra/deferred-plugin-migrations.js";
 import {
@@ -146,17 +147,45 @@ it("keeps the selected profile in the config repair command in text and JSON", a
   expect((await jsonStatus()).configWarnings).toContain(hint);
 });
 
-it("names the service-account write refusal and the selected root update command", async () => {
+it("recommends sudo only for a Linux system-service package refusal", async () => {
+  if (process.platform !== "linux") {
+    return;
+  }
+  vi.spyOn(shared, "resolveUpdateRoot").mockResolvedValue("/fixture/openclaw");
   vi.spyOn(configModule, "readSourceConfigBestEffort").mockResolvedValue({
     update: { channel: "beta", auto: { enabled: true } },
   });
   vi.mocked(packageWriteAccess.canWriteUpdatePackage).mockResolvedValue(false);
+  vi.spyOn(systemdScope, "findSystemdGatewayScope").mockResolvedValue(null);
 
   await textStatus();
 
   expectOutput(
     "Automatic core updates cannot apply",
     "package is not writable by the service account",
+  );
+  expect(outputText()).not.toContain("sudo openclaw update");
+});
+
+it("keeps sudo guidance for a Linux system-scoped Gateway service", async () => {
+  if (process.platform !== "linux") {
+    return;
+  }
+  vi.spyOn(shared, "resolveUpdateRoot").mockResolvedValue("/fixture/openclaw");
+  vi.spyOn(configModule, "readSourceConfigBestEffort").mockResolvedValue({
+    update: { channel: "beta", auto: { enabled: true } },
+  });
+  vi.mocked(packageWriteAccess.canWriteUpdatePackage).mockResolvedValue(false);
+  vi.spyOn(systemdScope, "findSystemdGatewayScope").mockResolvedValue({
+    scope: "system",
+    unitName: "openclaw-gateway.service",
+    unitPath: "/etc/systemd/system/openclaw-gateway.service",
+  });
+
+  await textStatus();
+
+  expectOutput(
+    "Automatic core updates cannot apply",
     "sudo openclaw update --yes --tag beta",
   );
 });
