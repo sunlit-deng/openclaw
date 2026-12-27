@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "targeted-ui",
+  "head": "6a387912838c6e8d22108a6f93213b9e049e62e5",
+  "base": "944fbbadd7745835d3c98967121e584d4f19ce66",
+  "tests": [
+    "ui/src/lib/chat/human-mentions.test.ts"
+  ],
+  "proofSha256": "e530c1fbb9a1e1409a644ca4940d01905f68e9a4bb304fdfdb18b0fb306e551f"
+}
