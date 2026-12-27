@@ -22,6 +22,7 @@ import {
   type ServiceDefinitionDrift,
 } from "../../daemon/service-audit.js";
 import { resolveGatewayService } from "../../daemon/service.js";
+import { findSystemdGatewayScope } from "../../daemon/systemd-scope.js";
 import { racePromiseWithAbortSignal } from "../../infra/abort-signal.js";
 import {
   formatDeferredPluginMigration,
@@ -416,8 +417,13 @@ async function inspectUpdateStatus(
   const packageRoot = update.root ?? root;
   const packageNotWritable =
     packageRoot !== null && !(await canWriteUpdatePackage(packageRoot, update.installKind));
+  const hasLinuxSystemService =
+    process.platform !== "linux" ||
+    (await findSystemdGatewayScope(process.env, "system", {
+      timeoutMs: Math.min(5_000, remainingMs()),
+    }).catch(() => null)) !== null;
   const automaticUpdateHint =
-    packageNotWritable && !releaseStatus?.releaseOwner
+    packageNotWritable && !releaseStatus?.releaseOwner && hasLinuxSystemService
       ? `Automatic core updates cannot apply: the package is not writable by the service account. Run: sudo openclaw update --yes --tag ${channelToNpmTag(channelInfo.channel)}`
       : null;
 

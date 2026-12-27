@@ -12,6 +12,7 @@ import {
   UpdatePreMutationError,
 } from "../cli/update-cli/shared.js";
 import { mutateConfigFileWithRetry } from "../config/mutate.js";
+import { findSystemdGatewayScope } from "../daemon/systemd-scope.js";
 import { formatErrorMessage, formatUncaughtError } from "../infra/errors.js";
 import { gitCommandArgv } from "../infra/git-exec.js";
 import { resolveNodeNpm } from "../infra/node-npm.js";
@@ -419,9 +420,18 @@ export async function prepareUpdate(params: {
         await params.admitTarget?.(false);
       }
       if (!(await canWriteUpdatePackage(runningRoot, install.kind, env))) {
+        const hasSystemService =
+          process.platform === "linux" &&
+          (await findSystemdGatewayScope(env, "system", {
+            timeoutMs: Math.min(5_000, remainingMs()),
+          }).catch(() => null)) !== null;
+        const systemServiceHint =
+          process.platform === "win32" || (process.platform === "linux" && !hasSystemService)
+            ? "."
+            : ", or, if OpenClaw runs as a system service, run: sudo openclaw update";
         return await fail(
           "package-not-writable",
-          `The global package at ${runningRoot} is not writable. Run the update as the user that owns it${process.platform !== "win32" ? ", or, if OpenClaw runs as a system service, run: sudo openclaw update" : "."}`,
+          `The global package at ${runningRoot} is not writable. Run the update as the user that owns it${systemServiceHint}`,
         );
       }
       const onStep = (name: string, status: UpdateRunStep["status"], detail?: string) => {
