@@ -355,7 +355,7 @@ describe("candidate admission for a system unit run by another account", () => {
 describe("advice for an unwritable package", () => {
   const spec = "openclaw@2026.12.23";
   const systemService = () =>
-    `System service openclaw-gateway.service runs the package at ${root}. Update that package to 2026.12.23 as root and restart the service.`;
+    `System service openclaw-gateway.service runs the package at ${root}. Update only that package to 2026.12.23 as root with: sudo systemctl stop openclaw-gateway.service && sudo npm i -g --allow-scripts=openclaw --prefix ${path.join(home, "prefix")} ${spec}`;
   const npm = () =>
     `run npm install -g --prefix ${path.join(home, "prefix")} ${spec} --allow-scripts=openclaw`;
   const command = (entry: string) => ({ programArguments: ["/usr/bin/node", entry, "gateway"] });
@@ -385,7 +385,10 @@ describe("advice for an unwritable package", () => {
   it("does not ask for a restart that the update was told to skip", async () => {
     systemd.readCommand.mockRejectedValue(mismatch());
     const advice = await unwritablePackageAdvice(process.env, root, spec, false);
-    expect(advice).toContain("Update that package to 2026.12.23 as root. Steps: ");
+    expect(advice).toContain(
+      `Update only that package to 2026.12.23 as root with: sudo systemctl stop openclaw-gateway.service && sudo npm i -g --allow-scripts=openclaw --prefix ${path.join(home, "prefix")} ${spec}`,
+    );
+    expect(advice).not.toContain("systemctl start openclaw-gateway.service");
   });
 
   it.each([
@@ -404,6 +407,27 @@ describe("advice for an unwritable package", () => {
       "start the Gateway again the way you usually do. If OpenClaw installed its service, use openclaw --profile work gateway install --force.",
     );
   });
+
+  it.each([
+    ["macOS", "darwin", `--prefix ${path.join(home, "prefix")}`],
+    ["Windows", "win32", `--prefix "${path.join(home, "prefix")}"`],
+  ] as const)(
+    "keeps the %s package-only recovery wording",
+    async (_label, platformName, prefixArg) => {
+      Object.defineProperty(process, "platform", { ...platform, value: platformName });
+      vi.stubEnv("OPENCLAW_PROFILE", "work");
+
+      const advice = await unwritablePackageAdvice(process.env, root, spec);
+
+      expect(advice).toContain(
+        `Stop the Gateway and run npm install -g ${prefixArg} ${spec} --allow-scripts=openclaw from an account that can write the package`,
+      );
+      expect(advice).toContain("run openclaw --profile work doctor --fix");
+      expect(advice).toContain("start the Gateway again the way you usually do");
+      expect(advice).not.toContain("sudo openclaw update");
+      expect(systemd.findScope).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([undefined, "/builds/openclaw.tgz", "github:openclaw/openclaw"])(
     "never replaces a target outside the registry with a release: %s",

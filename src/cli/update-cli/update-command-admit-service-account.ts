@@ -114,9 +114,30 @@ export async function systemServiceUpdateAdvice(
     (own[0] && (await gatewayServiceCommandMatchesRoot(root, own[0].command))
       ? own[0].unitName
       : undefined);
-  return unit
-    ? `System service ${unit} runs the package at ${root}. Update that package to ${version} as root${restart ? " and restart the service" : ""}. Steps: ${SYSTEM_SERVICE_UPDATE_DOCS}`
-    : undefined;
+  if (!unit) {
+    return undefined;
+  }
+  const manager = await detectGlobalInstallManagerForRoot(
+    runCommandWithTimeout,
+    root,
+    INSPECTION_TIMEOUT_MS,
+  ).catch(ignoreNonCleanupCommandError);
+  const globalRoot = path.dirname(root);
+  const prefix =
+    manager === "npm" && path.isAbsolute(globalRoot)
+      ? resolveNpmGlobalPrefixLayoutFromGlobalRoot(globalRoot)?.prefix
+      : undefined;
+  const spec = `openclaw@${version}`;
+  const installArgs =
+    manager && (manager !== "npm" || prefix)
+      ? globalInstallArgs(manager, spec, root, prefix)
+      : undefined;
+  const install = installArgs?.map(quoteCliArg).join(" ");
+  const unitArg = quoteCliArg(unit);
+  const recovery = install
+    ? `sudo systemctl stop ${unitArg} && sudo ${install}${restart ? ` && (sudo systemctl reset-failed ${unitArg} || true) && sudo systemctl start ${unitArg}` : ""}`
+    : `sudo systemctl stop ${unitArg}; follow ${SYSTEM_SERVICE_UPDATE_DOCS} to install ${spec} with its owning package manager and prefix${restart ? `, then run sudo systemctl start ${unitArg}` : "; leave the service stopped until the update command completes"}`;
+  return `System service ${unit} runs the package at ${root}. Update only that package to ${version} as root with: ${recovery}. Steps: ${SYSTEM_SERVICE_UPDATE_DOCS}`;
 }
 
 export async function unwritablePackageAdvice(
