@@ -50,7 +50,7 @@ it("invalidates a warmed tool row height while retaining its identity", () => {
     const row = projectTranscriptIndex(
       { transcriptItems: [{ ...activity, groups }], continuations: new Map(), searchActive: false },
       new Map(),
-      { assistantName: "Assistant" },
+      { assistantName: "Assistant", sessionKey: "agent:main:main" },
     ).rows[0];
     if (row?.kind !== "item") {
       throw new Error("Expected an activity row");
@@ -61,6 +61,34 @@ it("invalidates a warmed tool row height while retaining its identity", () => {
   const after = index([toolGroup, compaction]);
   expect(after.key).toBe(before.key);
   expect(after.revision).not.toBe(before.revision);
+});
+
+it("keys reader-expanded work rows only for dashboard sessions", () => {
+  const work = { kind: "work-group" as const, key: "work:run", groups: [] };
+  const chain = {
+    transcriptItems: [work],
+    continuations: new Map(),
+    searchActive: false,
+  };
+  const sharedExpansion = new Map();
+  const expandedWork = new Set([work.key]);
+  const revision = (sessionKey: string, expanded: boolean) => {
+    const row = projectTranscriptIndex(
+      chain,
+      sharedExpansion,
+      { assistantName: "Assistant", sessionKey },
+      expanded ? expandedWork : undefined,
+    ).rows[0];
+    if (row?.kind !== "item") {
+      throw new Error("Expected a work-group row");
+    }
+    return row.revision;
+  };
+
+  expect(revision("agent:main:dashboard:reader-proof", true)).not.toBe(
+    revision("agent:main:dashboard:reader-proof", false),
+  );
+  expect(revision("agent:main:main", true)).toBe(revision("agent:main:main", false));
 });
 
 describe("transcript layout callbacks", () => {

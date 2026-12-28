@@ -7,6 +7,7 @@ import { nativeHistoryMessageIdentity } from "../../../lib/chat/history-message-
 import { getMessageDerivations } from "../../../lib/chat/message-derivations.ts";
 import { normalizeMessage } from "../../../lib/chat/message-normalizer.ts";
 import { extractToolCardsCached } from "../../../lib/chat/tool-cards.ts";
+import { isDashboardSessionKey } from "../../../lib/sessions/session-key.ts";
 import {
   agentRunFrameActiveStatusParts,
   chatItemGroups,
@@ -475,7 +476,8 @@ export function projectTranscriptIndex(
   props: Pick<
     ChatThreadProps,
     "assistantName" | "currentAgentId" | "agents" | "userId" | "userName" | "messageReactions"
-  >,
+  > &
+    Partial<Pick<ChatThreadProps, "sessionKey">>,
   readerExpandedWork?: ReadonlySet<string>,
   sourceCount = countSources(chain.transcriptItems),
 ): TranscriptIndex {
@@ -484,6 +486,7 @@ export function projectTranscriptIndex(
     sharedExpansion,
     getExpansionStateVersion(sharedExpansion),
     readerExpandedWork,
+    props.sessionKey,
     assistantName,
     currentAgentId,
     agents,
@@ -526,6 +529,24 @@ export function projectTranscriptIndex(
     const transcriptMessageKeys = new Map<string, string>();
     const unpersistedUsers: MessageGroup["messages"] = [];
     const rows: TranscriptRow<ChatRenderItem>[] = [];
+    const dashboardSession = isDashboardSessionKey(props.sessionKey);
+    const transientReaderWorkKeys = (item: ChatRenderItem): string[] => {
+      if (!dashboardSession || !readerExpandedWork?.size) {
+        return [];
+      }
+      const workGroups =
+        item.kind === "agent-run-frame"
+          ? item.parts.filter((part) => part.kind === "work-group")
+          : item.kind === "work-group"
+            ? [item]
+            : [];
+      return workGroups.flatMap((work) =>
+        readerExpandedWork.has(work.key) &&
+        getExplicitToolExpansion(sharedExpansion, work.key) === undefined
+          ? [work.key]
+          : [],
+      );
+    };
     const row = (item: ChatRenderItem, key = item.key): TranscriptRow<ChatRenderItem> => {
       if (item.kind === "agent-run-frame" && (item.fragment?.first || item.fragment?.last)) {
         return { kind: "item", key, item };
@@ -544,24 +565,29 @@ export function projectTranscriptIndex(
       if (chain.continuations.has(item.key) || streaming) {
         return { kind: "item", key, item, streaming };
       }
-      const revision = rowRevisions(item, [key, messageReactions], () => {
-        const messages = groups.flatMap<unknown>((group) =>
-          group.compaction
-            ? [group.compaction]
-            : group.messages.map(({ message }) => [
-                message && typeof message === "object" ? messageRevision(message) : message,
-                messageReactions?.get(persistedMessageEntryId(message) ?? "") ?? [],
-              ]),
-        );
-        const content = JSON.stringify(
-          item.kind === "agent-run-frame"
-            ? [item.outcome.kind, messages]
-            : messages.length
-              ? messages
-              : item,
-        );
-        return `${content.length}:${fnv1aUtf16(content)}`;
-      });
+      const readerExpansionRevision = JSON.stringify(transientReaderWorkKeys(item));
+      const revision = rowRevisions(
+        item,
+        [key, messageReactions, readerExpansionRevision],
+        () => {
+          const messages = groups.flatMap<unknown>((group) =>
+            group.compaction
+              ? [group.compaction]
+              : group.messages.map(({ message }) => [
+                  message && typeof message === "object" ? messageRevision(message) : message,
+                  messageReactions?.get(persistedMessageEntryId(message) ?? "") ?? [],
+                ]),
+          );
+          const content = JSON.stringify(
+            item.kind === "agent-run-frame"
+              ? [item.outcome.kind, messages]
+              : messages.length
+                ? messages
+                : item,
+          );
+          return `${content.length}:${fnv1aUtf16(content)}:${readerExpansionRevision}`;
+        },
+      );
       return { kind: "item", key, item, revision };
     };
     for (const item of chain.transcriptItems) {
