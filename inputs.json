@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "targeted-ui",
+  "head": "25b23b695cbc63dcdfa12ea6c3d2f4c171933933",
+  "base": "d088bc023b06ce5e3551a105c5a7dc83ea091e91",
+  "tests": [
+    "ui/src/pages/chat/components/chat-transcript-layout-owner.test.ts"
+  ],
+  "proofSha256": "bb97d11df4de0709dd79c00e8fb3a76cbd42fac2fd2758689b97a1245c5849dd"
+}
