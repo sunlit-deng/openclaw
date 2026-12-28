@@ -436,6 +436,7 @@ export async function prepareUpdate(params: {
         prefix,
         node,
         env,
+        restart: params.restart,
         onStep: onStep.bind(null, "databases"),
         checkoutToCheck: firstSwitch && target.kind === "git" ? target.checkout : undefined,
       });

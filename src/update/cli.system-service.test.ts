@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
@@ -341,6 +342,13 @@ it.each([
 });
 
 it("refuses a root update before state work for an unrecognized other-account launcher", async () => {
+  vi.spyOn(os, "userInfo").mockReturnValue({
+    username: "root",
+    uid: 0,
+    gid: 0,
+    homedir: "/root",
+    shell: "/bin/sh",
+  });
   const mismatch = serviceAccountMismatch();
   mismatch.mismatch.programArguments = ["/bin/bash", "/opt/gateway/start.sh"];
   native.command.mockRejectedValue(mismatch);
