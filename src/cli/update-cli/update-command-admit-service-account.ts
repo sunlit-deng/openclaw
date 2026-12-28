@@ -17,8 +17,18 @@ import { quoteCliArg } from "../quote-cli-arg.js";
 
 const SYSTEM_SERVICE_UPDATE_DOCS =
   "https://docs.openclaw.ai/install/updating#linux-system-service-run-by-another-account";
-
 const INSPECTION_TIMEOUT_MS = 10_000;
+
+function getCurrentAccountLabel() {
+  try {
+    const username = os.userInfo().username.trim();
+    if (username) {
+      return username;
+    }
+  } catch {}
+  const uid = process.getuid?.();
+  return uid === undefined ? "the current process account" : `UID ${uid}`;
+}
 
 export async function inspectSystemServiceAccountForAdmission(params: {
   env: NodeJS.ProcessEnv;
@@ -74,7 +84,7 @@ export function formatSystemServiceAccountRefusal(
     ? `Run sudo systemctl stop ${unit} && ${install} && (sudo systemctl reset-failed ${unit} || true) && sudo systemctl start ${unit}. Follow the backup and ownership-repair instructions at ${SYSTEM_SERVICE_UPDATE_DOCS}.`
     : `Run sudo systemctl stop ${unit}; follow ${SYSTEM_SERVICE_UPDATE_DOCS} to install the requested package with its owning package manager and prefix; then run sudo systemctl start ${unit}.`;
   return {
-    message: `Gateway service ${mismatch.unitName} runs as ${mismatch.serviceUser || "root"}, but this update runs as ${os.userInfo().username}; the candidate cannot check that account's state. ${nextAction}`,
+    message: `Gateway service ${mismatch.unitName} runs as ${mismatch.serviceUser || "root"}, but this update runs as ${getCurrentAccountLabel()}; the candidate cannot check that account's state. ${nextAction}`,
     nextAction,
   };
 }

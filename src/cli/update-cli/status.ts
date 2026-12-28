@@ -54,6 +54,10 @@ import { redactSensitiveText } from "../../logging/redact.js";
 import { defaultRuntime } from "../../runtime.js";
 import { AsyncWorkScope } from "../../shared/async-work-scope.js";
 import { withArtifactPreservingStateSnapshot } from "../../state/openclaw-state-inspection-snapshot.js";
+import {
+  findMatchingSystemServiceForPackage,
+  formatForegroundPackageUpdateRecovery,
+} from "../../update/package-recovery.js";
 import { canWriteUpdatePackage } from "../../update/package-write-access.js";
 import { resolveSafeTimeoutDelayMs } from "../../utils/timer-delay.js";
 import { VERSION } from "../../version.js";
@@ -416,10 +420,29 @@ async function inspectUpdateStatus(
   const packageRoot = update.root ?? root;
   const packageNotWritable =
     packageRoot !== null && !(await canWriteUpdatePackage(packageRoot, update.installKind));
-  const automaticUpdateHint =
-    packageNotWritable && !releaseStatus?.releaseOwner
-      ? `Automatic core updates cannot apply: the package is not writable by the service account. Run: sudo openclaw update --yes --tag ${channelToNpmTag(channelInfo.channel)}`
-      : null;
+  const shouldShowAutomaticUpdateHint = packageNotWritable && !releaseStatus?.releaseOwner;
+  const hasLinuxSystemService =
+    process.platform !== "linux"
+      ? true
+      : shouldShowAutomaticUpdateHint && packageRoot
+        ? await inspect(
+            "system Gateway service",
+            () =>
+              findMatchingSystemServiceForPackage(process.env, packageRoot, {
+                timeoutMs: Math.min(5_000, remainingMs()),
+              }),
+            false,
+          )
+        : false;
+  const automaticUpdateHint = shouldShowAutomaticUpdateHint
+    ? `Automatic core updates cannot apply: the package is not writable by the service account.${
+        hasLinuxSystemService
+          ? ` Run: sudo openclaw update --yes --tag ${channelToNpmTag(channelInfo.channel)}`
+          : process.platform === "linux"
+            ? ` ${formatForegroundPackageUpdateRecovery()}`
+            : ""
+      }`
+    : null;
 
   const displayedRun = activeRun ?? ("lastRun" in runStatus ? runStatus.lastRun : undefined);
   const currentRunHealth =

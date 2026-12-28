@@ -1,6 +1,5 @@
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import * as runtimePaths from "../daemon/runtime-paths.js";
@@ -11,6 +10,7 @@ import {
   OPENCLAW_STATE_SCHEMA_VERSION,
 } from "../state/openclaw-schema-versions.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
+import { formatForegroundPackageUpdateRecovery } from "./package-recovery.js";
 import { preflight } from "./preflight.js";
 
 afterEach(() => {
@@ -146,36 +146,35 @@ it.each<{
   inaccessible?: boolean;
   windows?: boolean;
   advice:
-    | "chown"
-    | "openclaw"
-    | "uid 2000"
-    | "sudo"
+    | "package-root"
+    | "package-service"
+    | "package-uid"
     | "permissions"
     | "readonly"
     | "generic"
     | "original";
 }>([
-  { label: "root-owned home prefix", owner: 0, advice: "chown" },
-  { label: "EPERM home prefix", owner: 0, code: "EPERM", advice: "chown" },
-  { label: "service-owned system prefix", owner: 2000, outside: true, advice: "openclaw" },
-  { label: "service-owned home prefix", owner: 2000, advice: "openclaw" },
+  { label: "root-owned home prefix", owner: 0, advice: "package-root" },
+  { label: "EPERM home prefix", owner: 0, code: "EPERM", advice: "package-root" },
+  { label: "service-owned system prefix", owner: 2000, outside: true, advice: "package-service" },
+  { label: "service-owned home prefix", owner: 2000, advice: "package-service" },
   {
     label: "unknown service account",
     owner: 2000,
     outside: true,
     unknown: true,
-    advice: "uid 2000",
+    advice: "package-uid",
   },
-  { label: "root-owned system prefix", owner: 0, outside: true, advice: "sudo" },
-  { label: "root home", owner: 0, home: "root", advice: "sudo" },
-  { label: "prefix equals home", owner: 0, home: "prefix", advice: "sudo" },
-  { label: "missing home", owner: 0, home: "missing", advice: "sudo" },
+  { label: "root-owned system prefix", owner: 0, outside: true, advice: "package-root" },
+  { label: "root home", owner: 0, home: "root", advice: "package-root" },
+  { label: "prefix equals home", owner: 0, home: "prefix", advice: "package-root" },
+  { label: "missing home", owner: 0, home: "missing", advice: "package-root" },
   { label: "already-owned prefix", owner: 1000, advice: "permissions" },
   { label: "root caller", owner: 0, caller: 0, outside: true, advice: "permissions" },
   { label: "root caller with another owner", owner: 2000, caller: 0, advice: "generic" },
   { label: "read-only mount", owner: 0, code: "EROFS", advice: "readonly" },
-  { label: "symlinked home and prefix", owner: 0, symlinks: true, advice: "chown" },
-  { label: "missing prefix", owner: 0, missing: true, advice: "chown" },
+  { label: "symlinked home and prefix", owner: 0, symlinks: true, advice: "package-root" },
+  { label: "missing prefix", owner: 0, missing: true, advice: "package-root" },
   { label: "untraversable prefix", owner: 0, inaccessible: true, advice: "original" },
   { label: "Windows system prefix", owner: 0, outside: true, windows: true, advice: "generic" },
 ])("reports safe ownership guidance: $label", async (test) => {
@@ -199,12 +198,6 @@ it.each<{
       await fs.symlink(home, homedir, "junction");
       await fs.symlink(directory, prefix, "junction");
     }
-    vi.spyOn(os, "userInfo").mockReturnValue({
-      ...os.userInfo(),
-      uid: test.caller ?? 1000,
-      username: "domain\\update user",
-      homedir: test.outside && test.owner !== 0 ? path.join(home, "missing") : homedir,
-    });
     const stat = await fs.stat(directory);
     const originalStat = fs.stat.bind(fs);
     vi.spyOn(fs, "stat").mockImplementation(async (file) =>
@@ -229,17 +222,21 @@ it.each<{
       }
       return access(file, mode);
     });
-    vi.stubGlobal("process", { ...process, platform: test.windows ? "win32" : "linux" });
+    vi.stubGlobal("process", {
+      ...process,
+      platform: test.windows ? "win32" : "linux",
+      getuid: () => test.caller ?? 1000,
+    });
     const result = await preflight({
       runningRoot: state.root,
       target: { kind: "package", spec: "openclaw@2026.11.21", version: "2026.11.21" },
       prefix,
     });
+    const packageRecovery = formatForegroundPackageUpdateRecovery();
     const messages = {
-      chown: `Files in '${resolved}' are not writable by domain\\update user. Fix ownership with: sudo chown -R 'domain\\update user' '${resolved.replaceAll("'", `'"'"'`)}'. Then retry the update.`,
-      openclaw: `'${resolved}' is owned by openclaw; update as that user, or run sudo openclaw update.`,
-      "uid 2000": `'${resolved}' is owned by uid 2000; update as that user, or run sudo openclaw update.`,
-      sudo: `The installation at '${resolved}' is owned by root. Run: sudo openclaw update`,
+      "package-root": `The installation at '${resolved}' is owned by root. ${packageRecovery}`,
+      "package-service": `'${resolved}' is owned by openclaw. ${packageRecovery}`,
+      "package-uid": `'${resolved}' is owned by uid 2000. ${packageRecovery}`,
       permissions: `'${resolved}' is owned by you but not writable; check its permissions or read-only filesystem.`,
       readonly: `'${resolved}' is on a read-only filesystem.`,
       generic: `'${resolved}' is not writable; check its permissions or read-only filesystem.`,

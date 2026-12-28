@@ -1,6 +1,5 @@
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { satisfies } from "semver";
 import { withNodeRuntimePath } from "../../node-runtime-env.mjs";
@@ -24,8 +23,8 @@ import { UpdatePreMutationError } from "../infra/update-pre-mutation-error.js";
 import { gitCleanCheckArgs } from "../infra/update-runner-git-commands.js";
 import { ignoreNonCleanupCommandError } from "../process/exec-result.js";
 import { runCommandWithTimeout } from "../process/exec.js";
-import { shellEscape } from "../shared/shell-quote.js";
 import { withArtifactPreservingStateReads } from "../state/artifact-preserving-state-reads.js";
+import { formatForegroundPackageUpdateRecovery } from "./package-recovery.js";
 import type { UpdateTarget } from "./target.js";
 
 export type PreflightResult = { ok: true } | { ok: false; reason: string; message: string };
@@ -224,23 +223,16 @@ export async function preflight(params: {
           message = `'${ancestor}' is on a read-only filesystem.`;
         } else if (process.platform !== "win32") {
           const owner = await fs.stat(ancestor);
-          const user = os.userInfo();
-          if (owner.uid === user.uid) {
+          const userId = process.getuid?.();
+          if (userId !== undefined && owner.uid === userId) {
             message = `'${ancestor}' is owned by you but not writable; check its permissions or read-only filesystem.`;
-          } else if (user.uid !== 0 && owner.uid !== 0) {
+          } else if (userId !== undefined && userId !== 0 && owner.uid !== 0) {
             const account = await resolveServiceAccountName(String(owner.uid)).catch(
               () => `uid ${owner.uid}`,
             );
-            message = `'${ancestor}' is owned by ${account}; update as that user, or run sudo openclaw update.`;
-          } else if (user.uid !== 0) {
-            const home = await fs.realpath(user.homedir).catch(() => null);
-            const relative =
-              home && home !== path.parse(home).root && path.relative(home, ancestor);
-            const outsideHome =
-              !relative || relative === ".." || relative.startsWith(`..${path.sep}`);
-            message = outsideHome
-              ? `The installation at '${ancestor}' is owned by root. Run: sudo openclaw update`
-              : `Files in '${ancestor}' are not writable by ${user.username}. Fix ownership with: sudo chown -R ${shellEscape(user.username)} ${shellEscape(ancestor)}. Then retry the update.`;
+            message = `'${ancestor}' is owned by ${account}. ${formatForegroundPackageUpdateRecovery()}`;
+          } else if (userId !== undefined && userId !== 0) {
+            message = `The installation at '${ancestor}' is owned by root. ${formatForegroundPackageUpdateRecovery()}`;
           }
         }
         return refuse("prefix-not-writable", message);
