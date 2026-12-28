@@ -10,6 +10,7 @@ import {
   formatSchemaRefusalLines,
   hasSchemaRefusal,
 } from "../cli/update-cli/schema-preflight.js";
+import { unwritablePackageAdvice } from "../cli/update-cli/update-command-admit-service-account.js";
 import { projectLegacyConfigForUpdateAdmission } from "../commands/doctor-automatic-heartbeat-repair.js";
 import { isBunRuntime } from "../daemon/runtime-binary.js";
 import { resolveBunRuntimeInfo } from "../daemon/runtime-paths.js";
@@ -102,6 +103,7 @@ export async function preflight(params: {
   prefix: string;
   node?: string;
   env?: NodeJS.ProcessEnv;
+  restart?: boolean;
   onStep?: (status: "in_progress" | "completed" | "failed", detail?: string) => Promise<void>;
   statfs?: (file: string) => Promise<{ bavail: number | bigint; bsize: number | bigint }>;
 }): Promise<PreflightResult> {
@@ -225,7 +227,14 @@ export async function preflight(params: {
         } else if (process.platform !== "win32") {
           const { uid } = await fs.stat(ancestor);
           const user = os.userInfo();
-          if (user.uid !== 0 && uid !== user.uid) {
+          if (user.uid !== 0 && uid === 0 && params.target.kind === "package") {
+            message = await unwritablePackageAdvice(
+              env,
+              params.runningRoot,
+              params.target.spec,
+              params.restart,
+            );
+          } else if (user.uid !== 0 && uid !== user.uid) {
             const home = await fs.realpath(user.homedir).catch(() => null);
             if (uid === 0 && ancestor.startsWith(`${home}${path.sep}`)) {
               message = `Files in '${ancestor}' are not writable by ${user.username}. Fix ownership with: sudo chown -R ${shellEscape(user.username)} ${shellEscape(ancestor)}. Then retry the update.`;
