@@ -16,6 +16,7 @@ import {
   parseUpdateAdmissionVerdict,
   type UpdateAdmissionVerdict,
 } from "../../infra/update-run-schema.js";
+import { findMatchingSystemServiceForPackage } from "../../update/package-recovery.js";
 import { writeFixtureJsonSync } from "../cli-fixtures.test-support.js";
 import { updateAdmitCommand } from "./update-command-admit.js";
 import { snapshotUpdateFixtureFiles } from "./update-command-filesystem-snapshot.test-support.js";
@@ -144,6 +145,36 @@ afterEach(() => {
 });
 
 describe("candidate admission for a system unit run by another account", () => {
+  it("only accepts a system unit whose effective command uses this package", async () => {
+    expect(await findMatchingSystemServiceForPackage(process.env, root)).toBe(true);
+
+    systemd.readCommand.mockRejectedValue(mismatch({ programArguments: otherInstall }));
+    expect(await findMatchingSystemServiceForPackage(process.env, root)).toBe(false);
+  });
+
+  it("accepts an installed matching unit reported as another service account", async () => {
+    systemd.findScope.mockRejectedValue(mismatch());
+    expect(await findMatchingSystemServiceForPackage(process.env, root)).toBe(true);
+  });
+
+  it("accepts an installed matching unit skipped during account discovery", async () => {
+    systemd.findScope.mockImplementation(async (_env, options) => {
+      options?.onAccountMismatch?.(mismatch().mismatch);
+      return null;
+    });
+    expect(await findMatchingSystemServiceForPackage(process.env, root)).toBe(true);
+  });
+
+  it("does not accept a system unit that cannot expose its effective service account", async () => {
+    systemd.readCommand.mockRejectedValue(new Error("service account unavailable"));
+    expect(await findMatchingSystemServiceForPackage(process.env, root)).toBe(false);
+  });
+
+  it("does not accept a root-service unit for the elevated package-only route", async () => {
+    systemd.readCommand.mockRejectedValue(mismatch({ serviceUser: "root" }));
+    expect(await findMatchingSystemServiceForPackage(process.env, root)).toBe(false);
+  });
+
   it.each([
     ["root", 0],
     ["admin", 1000],

@@ -40,6 +40,7 @@ import {
 } from "../../state/openclaw-state-db.js";
 import { resolveOpenClawStateSqlitePath as statePathFor } from "../../state/openclaw-state-db.paths.js";
 import { claimOpenClawStateOwnership } from "../../state/openclaw-state-ownership-operations.js";
+import * as packageRecovery from "../../update/package-recovery.js";
 import * as packageWriteAccess from "../../update/package-write-access.js";
 import { VERSION } from "../../version.js";
 import * as restartHealthProbe from "../daemon-cli/restart-health-probe.js";
@@ -146,19 +147,57 @@ it("keeps the selected profile in the config repair command in text and JSON", a
   expect((await jsonStatus()).configWarnings).toContain(hint);
 });
 
-it("names the service-account write refusal and the selected root update command", async () => {
+it("recommends sudo only for a Linux system-service package refusal", async () => {
+  if (process.platform !== "linux") {
+    return;
+  }
   vi.spyOn(configModule, "readSourceConfigBestEffort").mockResolvedValue({
     update: { channel: "beta", auto: { enabled: true } },
   });
   vi.mocked(packageWriteAccess.canWriteUpdatePackage).mockResolvedValue(false);
+  const findMatchingService = vi
+    .spyOn(packageRecovery, "findMatchingSystemServiceForPackage")
+    .mockResolvedValue(false);
 
   await textStatus();
 
   expectOutput(
     "Automatic core updates cannot apply",
     "package is not writable by the service account",
-    "sudo openclaw update --yes --tag beta",
   );
+  expectOutput("package-only install command", "original account after the package update");
+  expect(outputText()).not.toContain("sudo openclaw update");
+  expect(findMatchingService).toHaveBeenCalledWith(process.env, "/fixture/openclaw", {
+    timeoutMs: expect.any(Number),
+  });
+});
+
+it("keeps sudo guidance for a Linux system-scoped Gateway service", async () => {
+  if (process.platform !== "linux") {
+    return;
+  }
+  vi.spyOn(configModule, "readSourceConfigBestEffort").mockResolvedValue({
+    update: { channel: "beta", auto: { enabled: true } },
+  });
+  vi.mocked(packageWriteAccess.canWriteUpdatePackage).mockResolvedValue(false);
+  const findMatchingService = vi
+    .spyOn(packageRecovery, "findMatchingSystemServiceForPackage")
+    .mockResolvedValue(true);
+
+  await textStatus();
+
+  expectOutput("Automatic core updates cannot apply", "sudo openclaw update --yes --tag beta");
+  expect(findMatchingService).toHaveBeenCalledWith(process.env, "/fixture/openclaw", {
+    timeoutMs: expect.any(Number),
+  });
+});
+
+it("skips systemd discovery when the package is writable", async () => {
+  const findMatchingService = vi.spyOn(packageRecovery, "findMatchingSystemServiceForPackage");
+
+  await textStatus();
+
+  expect(findMatchingService).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -172,6 +211,7 @@ it.each([
   { name: "app-owned pending", selected: "0.0.1", build: "resident-build", phase: "pending" },
 ] as const)("separates CLI, selected release and observed Gateway: $name", async (variant) => {
   const fixture = { phase: undefined, remote: false, ...variant };
+  const findMatchingService = vi.spyOn(packageRecovery, "findMatchingSystemServiceForPackage");
   const state = process.env.OPENCLAW_STATE_DIR!;
   const prefix = path.join(state, "git-install");
   const selected = path.join(prefix, "releases", "resident", "openclaw");
@@ -248,6 +288,7 @@ it.each([
     },
   });
   await textStatus();
+  expect(findMatchingService).not.toHaveBeenCalled();
   expectOutput("Active release", "resident launcher (selected)", VERSION);
   expect(outputText()).not.toMatch(/up to date/i);
   if (fixture.name === "older npm") {

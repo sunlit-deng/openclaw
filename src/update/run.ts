@@ -55,6 +55,10 @@ import {
   isNodeOnlyUpdateInstallation,
   resolveInstalledPackageFrontend,
 } from "./installation-identity.js";
+import {
+  findMatchingSystemServiceForPackage,
+  formatPackageUpdateRefusalRecovery,
+} from "./package-recovery.js";
 import { canWriteUpdatePackage } from "./package-write-access.js";
 import { checkGatewayReleasePin, checkNodeNpm, preflight, runsOnBun } from "./preflight.js";
 import { prepareGit, type PrepareResult } from "./prepare-git.js";
@@ -419,9 +423,18 @@ export async function prepareUpdate(params: {
         await params.admitTarget?.(false);
       }
       if (!(await canWriteUpdatePackage(runningRoot, install.kind, env))) {
+        const hasEligibleSystemService =
+          process.platform === "linux" &&
+          (await findMatchingSystemServiceForPackage(env, runningRoot, {
+            timeoutMs: Math.min(5_000, remainingMs()),
+          }));
+        const recoveryAdvice = formatPackageUpdateRefusalRecovery(
+          process.platform,
+          hasEligibleSystemService,
+        );
         return await fail(
           "package-not-writable",
-          `The global package at ${runningRoot} is not writable. Run the update as the user that owns it${process.platform !== "win32" ? ", or, if OpenClaw runs as a system service, run: sudo openclaw update" : "."}`,
+          `The global package at ${runningRoot} is not writable.${recoveryAdvice}`,
         );
       }
       const onStep = (name: string, status: UpdateRunStep["status"], detail?: string) => {

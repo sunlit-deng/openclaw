@@ -44,6 +44,7 @@ import { VERSION } from "../version.js";
 import { runReleaseUpdateCli } from "./cli.js";
 import * as serviceConversion from "./convert-service.js";
 import { announceReady } from "./gateway-trial.js";
+import * as packageRecovery from "./package-recovery.js";
 import { preflight } from "./preflight.js";
 import { registerAlreadyCurrentUpdateTests } from "./prepare-current.test-support.js";
 import { prepareGit } from "./prepare-git.js";
@@ -1297,12 +1298,25 @@ describe("package release conversion", () => {
     },
   );
 
-  it.each([false, true])(
-    "refuses an unwritable global package before preparing or forwarding it (Windows=%s)",
-    async (windows) => {
+  it.each([
+    {
+      platform: "linux",
+      systemService: false,
+      expected: "Use the package-only install command",
+    },
+    { platform: "linux", systemService: true, expected: "Run: sudo openclaw update." },
+  ] as const)(
+    "refuses an unwritable global package before preparing or forwarding it (platform=$platform, system service=$systemService)",
+    async ({ platform, systemService, expected }) => {
+      if (process.platform !== platform) {
+        return;
+      }
       vi.stubEnv("OPENCLAW_STATE_DIR", path.join(root, "state"));
       const runningRoot = path.join(root, "global-package");
       await fs.mkdir(runningRoot);
+      const findMatchingService = vi
+        .spyOn(packageRecovery, "findMatchingSystemServiceForPackage")
+        .mockResolvedValue(systemService);
       vi.spyOn(targets, "resolveTarget").mockResolvedValue({
         kind: "package",
         version: "2026.11.21",
@@ -1311,7 +1325,6 @@ describe("package release conversion", () => {
       const access = vi.mocked(fs.access).getMockImplementation()!;
       vi.mocked(fs.access).mockImplementation(async (file, mode) => {
         if (file === runningRoot) {
-          vi.stubGlobal("process", { ...process, platform: windows ? "win32" : "darwin" });
           throw Object.assign(new Error("Read-only global package"), { code: "EACCES" });
         }
         return access(file, mode);
@@ -1333,17 +1346,40 @@ describe("package release conversion", () => {
         ).toMatchObject({
           status: "failed",
           reason: "package-not-writable",
-          message: windows
-            ? `The global package at ${runningRoot} is not writable. Run the update as the user that owns it.`
-            : `The global package at ${runningRoot} is not writable. Run the update as the user that owns it, or, if OpenClaw runs as a system service, run: sudo openclaw update`,
+          message: expect.stringContaining(expected),
+        });
+        expect(findMatchingService).toHaveBeenCalledTimes(1);
+        expect(findMatchingService).toHaveBeenCalledWith(process.env, runningRoot, {
+          timeoutMs: expect.any(Number),
         });
         expect(await fs.readdir(runningRoot)).toEqual([]);
         expect(await readTrial()).toBeNull();
       } finally {
+        findMatchingService.mockRestore();
         vi.unstubAllGlobals();
         await closeOpenClawStateDatabaseAsync();
         closeOpenClawStateDatabaseForTest();
       }
+    },
+  );
+
+  it.each([
+    {
+      platform: "win32",
+      hasMatchingSystemService: false,
+      expected: " Run the update as the user that owns it.",
+    },
+    {
+      platform: "darwin",
+      hasMatchingSystemService: false,
+      expected: ", or, if OpenClaw runs as a system service, run: sudo openclaw update",
+    },
+  ] as const)(
+    "preserves package refusal recovery for $platform",
+    ({ platform, hasMatchingSystemService, expected }) => {
+      expect(
+        packageRecovery.formatPackageUpdateRefusalRecovery(platform, hasMatchingSystemService),
+      ).toContain(expected);
     },
   );
 

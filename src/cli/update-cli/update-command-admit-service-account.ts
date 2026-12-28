@@ -17,7 +17,6 @@ import { quoteCliArg } from "../quote-cli-arg.js";
 
 const SYSTEM_SERVICE_UPDATE_DOCS =
   "https://docs.openclaw.ai/install/updating#linux-system-service-run-by-another-account";
-
 const INSPECTION_TIMEOUT_MS = 10_000;
 
 export async function inspectSystemServiceAccountForAdmission(params: {
