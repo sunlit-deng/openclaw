@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "changed",
+  "head": "2922d6da4751d329d350cf04af32423aa1b5472a",
+  "base": "a21d6b1288ae582b1bc7a481829357bbb6d3d700",
+  "tests": [
+    "src/config/io.plugin-metadata.fleet.test.ts",
+    "src/config/io.cli-validation.integration.test.ts"
+  ],
+  "proofSha256": "c15e4f76868a883556a7df43d62e1f7587fc370dce0a305453eb87f0159153d1"
+}
