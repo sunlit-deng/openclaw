@@ -53,7 +53,11 @@ it("reads release metadata through npm so configured mirrors and credentials app
 
 it("reads release metadata with the selected npm and Node", async () => {
   viewReturns("2026.12.5");
-  const npm = { command: path.join("/opt/npm/bin", "npm"), node: "/opt/node24/bin/node" };
+  const npm = {
+    command: path.join("/opt/npm/bin", "npm"),
+    node: "/opt/node24/bin/node",
+    env: { PATH: "/opt/node24/bin:/usr/bin:/bin" },
+  };
   await expect(resolveTarget({ kind: "package", channel: "stable", npm })).resolves.toMatchObject({
     spec: "openclaw@2026.12.5",
   });
@@ -61,6 +65,44 @@ it("reads release metadata with the selected npm and Node", async () => {
   expect(argv).toEqual(expect.arrayContaining([npm.command, "view", "openclaw@latest"]));
   expect(argv[0]).toBe(npm.command);
   expect(options.baseEnv.PATH.split(path.delimiter)[0]).toBe(path.dirname(npm.node));
+  expect(options.env.PATH).toBe(npm.env.PATH);
+});
+
+it("uses Bun's bundled npm CLI when no system Node is selected", async () => {
+  viewReturns("2026.12.6");
+  const actualProcess = process;
+  const bunPath = "/opt/openclaw/bin/bun";
+  const bunVersions = new Proxy(actualProcess.versions, {
+    get(target, property) {
+      return property === "bun" ? "1.4.5" : Reflect.get(target, property, target);
+    },
+  });
+  vi.stubGlobal(
+    "process",
+    new Proxy(actualProcess, {
+      get(target, property) {
+        if (property === "execPath") {
+          return bunPath;
+        }
+        if (property === "versions") {
+          return bunVersions;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }),
+  );
+  try {
+    await expect(resolveTarget({ kind: "package", channel: "stable" })).resolves.toMatchObject({
+      spec: "openclaw@2026.12.6",
+    });
+    const [argv] = npmView.mock.lastCall ?? [];
+    expect(argv?.[0]).toBe(bunPath);
+    expect(argv?.[1]).toContain("npm-cli.js");
+    expect(argv).toContain("view");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 // Bun always reads through npm, so the direct registry fallback only exists under Node.
@@ -130,6 +172,43 @@ it("stages a local npm-packed archive without packing it again", async () => {
     expect(await fs.readFile(path.join(staging, "openclaw.tgz"))).toEqual(
       await fs.readFile(archive),
     );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("packs registry artifacts with the selected npm and Node", async () => {
+  viewReturns("2027.1.3");
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-target-packed-"));
+  try {
+    await fs.mkdir(path.join(root, "src", "package"), { recursive: true });
+    await fs.writeFile(
+      path.join(root, "src", "package", "package.json"),
+      JSON.stringify({ name: "openclaw", version: "2027.1.3" }),
+    );
+    const archive = path.join(root, "openclaw.tgz");
+    await promisify(execFile)("tar", ["-czf", archive, "-C", path.join(root, "src"), "package"]);
+    const npm = {
+      command: "/opt/npm/bin/npm",
+      node: "/opt/node24/bin/node",
+      env: { PATH: "/opt/node24/bin:/usr/bin:/bin" },
+    };
+    packNpmSpecToArchive.mockResolvedValueOnce({
+      ok: true,
+      archivePath: archive,
+      metadata: {},
+    });
+
+    await expect(
+      resolveTarget({
+        kind: "package",
+        channel: "stable",
+        tag: "https://registry.npmjs.org/openclaw/-/openclaw-2027.1.3.tgz",
+        staging: root,
+        npm,
+      }),
+    ).resolves.toMatchObject({ kind: "package", version: "2027.1.3" });
+    expect(packNpmSpecToArchive).toHaveBeenCalledWith(expect.objectContaining({ npm }));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

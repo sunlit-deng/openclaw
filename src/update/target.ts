@@ -5,6 +5,7 @@ import { readArchiveEntry } from "../infra/archive.js";
 import { gitCommitPrefixesMatch } from "../infra/git-commit.js";
 import { gitCommandArgv, gitReadOnlyEnvironment } from "../infra/git-exec.js";
 import { packNpmSpecToArchive, withInstallWorkspace } from "../infra/install-source-utils.js";
+import type { NodeNpm } from "../infra/node-npm.js";
 import { isExactRegistryVersion } from "../infra/npm-registry-spec.js";
 import { normalizePackageTagInput } from "../infra/package-tag.js";
 import { parseOpenClawReleaseVersion } from "../infra/semver.js";
@@ -154,7 +155,7 @@ export async function resolveTarget(params: {
   sha?: string;
   timeoutMs?: number;
   staging?: string;
-  npm?: { command: string; node: string };
+  npm?: NodeNpm;
   onReplaySkipped?: (message: string) => Promise<void>;
 }): Promise<UpdateTarget> {
   const timeoutMs = params.timeoutMs ?? 120_000;
@@ -193,6 +194,7 @@ export async function resolveTarget(params: {
             cwd,
             timeoutMs,
             workTimeoutMs: timeoutMs,
+            ...(params.npm ? { npm: params.npm } : {}),
           });
           if (!packed.ok) {
             throw new Error(packed.error);

@@ -13,6 +13,7 @@ import {
   validRange as validSemverRange,
 } from "semver";
 import { resolveRuntimeScriptEnv } from "../../cli-invocation.mjs";
+import { withNodeRuntimePath } from "../../node-runtime-env.mjs";
 import type { SpawnResult } from "../process/exec.js";
 import { resolveUserPath, tryParseJson } from "../utils.js";
 import { resolveArchiveKind } from "./archive.js";
@@ -307,16 +308,27 @@ export async function packNpmSpecToArchive(params: {
   workTimeoutMs?: number | null;
   cwd: string;
   signal?: AbortSignal;
+  npm?: { command: string; node: string; env?: NodeJS.ProcessEnv };
 }): Promise<InstallSourceResult<{ archivePath: string; metadata: NpmSpecResolution }>> {
+  const packArgs = [
+    "pack",
+    params.spec,
+    "--ignore-scripts",
+    "--json",
+    "--dry-run=false",
+    `--pack-destination=${params.cwd}`,
+  ];
+  const metadataEnv = createNpmMetadataEnv({ npmConfigCwd: params.cwd });
+  const selectedEnv = params.npm
+    ? withNodeRuntimePath({ ...metadataEnv, ...params.npm.env }, params.npm.node)
+    : metadataEnv;
+  const env: NodeJS.ProcessEnv = {
+    ...selectedEnv,
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+    NPM_CONFIG_IGNORE_SCRIPTS: "true",
+  };
   const res = await runInstallCommand(
-    resolveNpmCommand([
-      "pack",
-      params.spec,
-      "--ignore-scripts",
-      "--json",
-      "--dry-run=false",
-      `--pack-destination=${params.cwd}`,
-    ]),
+    params.npm ? [params.npm.command, ...packArgs] : resolveNpmCommand(packArgs),
     {
       timeoutMs: resolveInstallWorkTimeoutMs(
         params.workTimeoutMs,
@@ -324,7 +336,7 @@ export async function packNpmSpecToArchive(params: {
       ),
       signal: params.signal,
       cwd: params.cwd,
-      env: createNpmMetadataEnv({ npmConfigCwd: params.cwd }),
+      env,
     },
   );
   if (res.code !== 0) {

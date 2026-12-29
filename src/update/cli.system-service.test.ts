@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
@@ -41,7 +42,10 @@ const native = vi.hoisted(() => ({
   lookup: vi.fn(),
   target: vi.fn<typeof targetModule.resolveTarget>(),
   metadata: vi.fn(),
+  metadataCommand: vi.fn(),
   root: "",
+  managerCommand: "",
+  manager: "npm" as "npm" | "pnpm" | "bun",
   engine: ">=24.0.0",
 }));
 vi.mock("../infra/postgres-sync/pool.js", async (original) => ({
@@ -81,7 +85,9 @@ vi.mock("../process/exec.js", async (original) => {
     runCommandWithTimeout: (...args: Parameters<typeof actual.runCommandWithTimeout>) =>
       args[0][0] === "/usr/sbin/runuser"
         ? native.probe(...args)
-        : actual.runCommandWithTimeout(...args),
+        : args[0][0]?.endsWith("/npm")
+          ? native.metadataCommand(...args)
+          : actual.runCommandWithTimeout(...args),
   };
 });
 vi.mock("../daemon/systemd-exec.js", async (original) => ({
@@ -89,7 +95,7 @@ vi.mock("../daemon/systemd-exec.js", async (original) => ({
   execSystemctl: async (args: string[], env: NodeJS.ProcessEnv) =>
     args.includes("restart")
       ? native.restart()
-      : args.includes("--property=ActiveState,MainPID,NRestarts")
+      : args.includes("--property=ActiveState,SubState,MainPID,NRestarts")
         ? native.unit()
         : args.includes("show")
           ? native.started(args, env)
@@ -99,15 +105,29 @@ vi.mock("../infra/package-update-steps.js", async (original) => ({
   ...(await original<typeof import("../infra/package-update-steps.js")>()),
   runGlobalPackageUpdateSteps: native.install,
 }));
-vi.mock("../infra/update-global.js", async (original) => ({
-  ...(await original<typeof import("../infra/update-global.js")>()),
-  detectGlobalInstallManagerForRoot: async () => "npm",
-  resolveGlobalInstallTarget: async () => ({
-    manager: "npm",
-    command: "npm",
-    packageRoot: native.root,
-  }),
-}));
+vi.mock("../infra/update-global.js", async (original) => {
+  const actual = await original<typeof import("../infra/update-global.js")>();
+  return {
+    ...actual,
+    detectGlobalInstallManagerForRoot: async (
+      ...args: Parameters<typeof actual.detectGlobalInstallManagerForRoot>
+    ) => {
+      const [runCommand, , timeoutMs] = args;
+      await runCommand([native.managerCommand || native.manager, "--version"], { timeoutMs });
+      return native.manager;
+    },
+    resolveGlobalInstallTarget: async (
+      params: Parameters<typeof actual.resolveGlobalInstallTarget>[0],
+    ) => {
+      const manager = typeof params.manager === "string" ? params.manager : params.manager.manager;
+      const command =
+        typeof params.manager === "string"
+          ? native.managerCommand || params.manager
+          : params.manager.command;
+      return { manager, command, packageRoot: native.root, globalRoot: null };
+    },
+  };
+});
 vi.mock("../infra/update-check-package-target.js", async (original) => ({
   ...(await original<typeof registryTarget>()),
   fetchNpmPackageTargetStatus: native.metadata,
@@ -122,6 +142,10 @@ let callerState: string;
 let serviceState: string;
 let gateway: http.Server;
 let gatewayPort: number;
+let trustedNpm: string;
+let trustedNode: string;
+let originalExecPath: string;
+const rootOwnedPaths = new Map<string, boolean>();
 const serviceNode = "/usr/bin/node";
 const unit = {
   scope: "system",
@@ -129,22 +153,57 @@ const unit = {
   unitPath: "/etc/systemd/system/openclaw-gateway.service",
 };
 
-function serviceAccountMismatch(account = "openclaw") {
+function serviceAccountMismatch(account = "openclaw", runtime = serviceNode) {
   return new SystemdServiceAccountRefusalError({
     ...unit,
     serviceUser: account,
-    programArguments: [serviceNode, path.join(native.root, "dist", "index.js"), "gateway"],
+    programArguments: [runtime, path.join(native.root, "dist", "index.js"), "gateway"],
     workingDirectory: "/",
   });
 }
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  originalExecPath = process.execPath;
   home = await createTempHomeEnv("root-package-only-");
   callerState = path.join(home.home, ".openclaw");
   await fs.rmdir(callerState);
   serviceState = path.join(home.home, "service-state");
   native.root = path.join(home.home, "prefix", "lib", "node_modules", "openclaw");
+  const trustedBin = path.join(home.home, "root-owned-bin");
+  trustedNpm = path.join(trustedBin, "npm");
+  trustedNode = path.join(trustedBin, "node");
+  native.managerCommand = "";
+  native.manager = "npm";
+  await fs.mkdir(trustedBin, { recursive: true });
+  await fs.writeFile(trustedNpm, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await fs.writeFile(trustedNode, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  Object.defineProperty(process, "execPath", { configurable: true, value: trustedNode });
+  vi.stubEnv("PATH", trustedBin);
+  const resolvedTrustedNpm = await fs.realpath(trustedNpm);
+  rootOwnedPaths.clear();
+  for (const executable of [resolvedTrustedNpm, await fs.realpath(trustedNode)]) {
+    for (let current = executable; ; current = path.dirname(current)) {
+      rootOwnedPaths.set(current, current === executable);
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+    }
+  }
+  const stat = fs.stat.bind(fs);
+  vi.spyOn(fs, "stat").mockImplementation(async (candidate, options) => {
+    const isFile = rootOwnedPaths.get(path.resolve(String(candidate)));
+    if (isFile !== undefined) {
+      return {
+        uid: 0,
+        mode: isFile ? 0o100755 : 0o40755,
+        isFile: () => isFile,
+        isDirectory: () => !isFile,
+      } as Awaited<ReturnType<typeof fs.stat>>;
+    }
+    return stat(candidate, options as never);
+  });
   await fs.mkdir(path.join(native.root, "dist"), { recursive: true });
   await fs.writeFile(path.join(native.root, "dist", "index.js"), "");
   await fs.writeFile(
@@ -176,6 +235,11 @@ beforeEach(async () => {
     engines: { node: native.engine },
   }));
   native.metadata.mockResolvedValue({ version: "2026.11.29", nodeEngine: ">=24.0.0" });
+  native.metadataCommand.mockResolvedValue({
+    code: 0,
+    stdout: JSON.stringify({ version: "2026.11.29", "engines.node": ">=24.0.0" }),
+    stderr: "",
+  });
   native.probe.mockResolvedValue({ code: 0, stdout: "v24.22.1\n", stderr: "" });
   native.install.mockImplementation(
     async ({ postVerifyStep }: { postVerifyStep?: PackagePostInstallVerifier }) => {
@@ -208,7 +272,7 @@ beforeEach(async () => {
   native.active.mockResolvedValue({ code: 0, stdout: "active", stderr: "" });
   native.unit.mockResolvedValue({
     code: 0,
-    stdout: "ActiveState=active\nMainPID=4242\nNRestarts=0\n",
+    stdout: "ActiveState=active\nSubState=running\nMainPID=4242\nNRestarts=0\n",
     stderr: "",
   });
   native.gatewayStarted = true;
@@ -249,9 +313,12 @@ beforeEach(async () => {
   process.exitCode = undefined;
 });
 afterEach(async () => {
-  await new Promise((resolve) => {
-    gateway.close(resolve);
-  });
+  if (gateway) {
+    await new Promise((resolve) => {
+      gateway.close(resolve);
+    });
+  }
+  Object.defineProperty(process, "execPath", { configurable: true, value: originalExecPath });
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   process.exitCode = undefined;
@@ -270,6 +337,23 @@ it.each([
       vi.stubEnv("OPENCLAW_STATE_DIR", serviceState);
     }
     await updateCommand({ yes: true, json: true });
+    const resolvedTrustedNpm = await fs.realpath(trustedNpm);
+    expect(native.install).toHaveBeenCalledWith(
+      expect.objectContaining({
+        installTarget: expect.objectContaining({ command: resolvedTrustedNpm }),
+      }),
+    );
+    expect(native.target).toHaveBeenCalledWith(
+      expect.objectContaining({
+        npm: expect.objectContaining({
+          command: resolvedTrustedNpm,
+          node: await fs.realpath(trustedNode),
+          env: expect.objectContaining({
+            PATH: expect.stringContaining(path.dirname(trustedNode)),
+          }),
+        }),
+      }),
+    );
     expect(
       JSON.parse(await fs.readFile(path.join(native.root, "package.json"), "utf8")).version,
     ).toBe("2026.11.29");
@@ -297,6 +381,130 @@ it.each([
     expect(await fs.stat(callerState).catch(() => null)).toBeNull();
   },
 );
+
+it("refuses an account-writable package manager before replacing the package", async () => {
+  const userBin = path.join(home.home, "user-owned-bin");
+  await fs.mkdir(userBin, { recursive: true });
+  await fs.writeFile(path.join(userBin, "npm"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  vi.stubEnv("PATH", `${userBin}${path.delimiter}${path.dirname(trustedNode)}`);
+  native.managerCommand = path.join(userBin, "npm");
+
+  await expect(updateCommand({ yes: true })).rejects.toThrow(
+    "No root-owned npm executable is available.",
+  );
+  expect(native.install).not.toHaveBeenCalled();
+  expect(
+    JSON.parse(await fs.readFile(path.join(native.root, "package.json"), "utf8")).version,
+  ).toBe("2026.11.28");
+});
+
+it("uses the root-owned npm beside the package when sudo PATH omits that prefix", async () => {
+  const packageNpm = path.join(home.home, "prefix", "bin", "npm");
+  await fs.mkdir(path.dirname(packageNpm), { recursive: true });
+  await fs.writeFile(packageNpm, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const resolvedPackageNpm = await fs.realpath(packageNpm);
+  for (let current = resolvedPackageNpm; ; current = path.dirname(current)) {
+    rootOwnedPaths.set(current, current === resolvedPackageNpm);
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+  }
+  const userBin = path.join(home.home, "user-owned-bin");
+  await fs.mkdir(userBin, { recursive: true });
+  vi.stubEnv("PATH", `${userBin}${path.delimiter}${path.dirname(trustedNode)}`);
+  native.managerCommand = packageNpm;
+
+  await updateCommand({ yes: true, json: true });
+
+  expect(native.install).toHaveBeenCalledWith(
+    expect.objectContaining({
+      installTarget: expect.objectContaining({ command: resolvedPackageNpm }),
+    }),
+  );
+  expect(native.target).toHaveBeenCalledWith(
+    expect.objectContaining({
+      npm: expect.objectContaining({
+        command: resolvedPackageNpm,
+        node: await fs.realpath(trustedNode),
+        env: expect.objectContaining({ PATH: expect.not.stringContaining(userBin) }),
+      }),
+    }),
+  );
+});
+
+it("accepts an ExecStart alias after resolving its Node runtime", async () => {
+  const runtimeDir = path.join(home.home, "service-runtime");
+  const nodePath = path.join(runtimeDir, "node");
+  const aliasPath = path.join(runtimeDir, "openclaw-node");
+  await fs.mkdir(runtimeDir, { recursive: true });
+  await fs.writeFile(nodePath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  await fs.symlink(nodePath, aliasPath);
+  native.command.mockRejectedValue(serviceAccountMismatch("openclaw", aliasPath));
+
+  await updateCommand({ yes: true });
+
+  expect(native.probe).toHaveBeenCalledWith(
+    ["/usr/sbin/runuser", "-u", "openclaw", "--", nodePath, "--version"],
+    expect.anything(),
+  );
+  expect(native.install).toHaveBeenCalledOnce();
+});
+
+it("uses Bun's bundled npm metadata route without a system Node", async () => {
+  const bunBin = path.join(home.home, "bun-only", "bin");
+  const bunPath = path.join(bunBin, "bun");
+  await fs.mkdir(bunBin, { recursive: true });
+  await fs.writeFile(bunPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  for (let current = bunPath; ; current = path.dirname(current)) {
+    rootOwnedPaths.set(current, current === bunPath);
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+  }
+  vi.stubEnv("PATH", bunBin);
+  native.manager = "bun";
+  native.managerCommand = bunPath;
+  native.command.mockRejectedValue(serviceAccountMismatch("openclaw", bunPath));
+  native.probe.mockResolvedValue({ code: 0, stdout: "1.4.5\n", stderr: "" });
+  const actualProcess = process;
+  const bunVersions = new Proxy(actualProcess.versions, {
+    get(target, property) {
+      return property === "bun" ? "1.4.5" : Reflect.get(target, property, target);
+    },
+  });
+  vi.stubGlobal(
+    "process",
+    new Proxy(actualProcess, {
+      get(target, property) {
+        if (property === "execPath") {
+          return bunPath;
+        }
+        if (property === "versions") {
+          return bunVersions;
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+      set(target, property, value) {
+        return Reflect.set(target, property, value, target);
+      },
+    }),
+  );
+
+  await updateCommand({ yes: true });
+
+  expect(native.target).toHaveBeenCalledWith(
+    expect.not.objectContaining({ npm: expect.anything() }),
+  );
+  expect(native.install).toHaveBeenCalledWith(
+    expect.objectContaining({
+      installTarget: expect.objectContaining({ manager: "bun", command: bunPath }),
+      resolveLifecycleNodeRunner: expect.any(Function),
+    }),
+  );
+});
 
 it.each([
   { name: "active after package publication", active: true, offsetMs: 10_000, restart: false },
@@ -341,6 +549,13 @@ it.each([
 });
 
 it("refuses a root update before state work for an unrecognized other-account launcher", async () => {
+  vi.spyOn(os, "userInfo").mockReturnValue({
+    username: "root",
+    uid: 0,
+    gid: 0,
+    homedir: "/root",
+    shell: "/bin/sh",
+  });
   const mismatch = serviceAccountMismatch();
   mismatch.mismatch.programArguments = ["/bin/bash", "/opt/gateway/start.sh"];
   native.command.mockRejectedValue(mismatch);
@@ -373,10 +588,13 @@ it("refuses a root update before state work for an unrecognized other-account la
     );
     expect(refusal).toHaveProperty(
       "message",
-      expect.stringContaining(
-        `sudo systemctl stop ${mismatch.mismatch.unitName} && sudo npm i -g --allow-scripts=openclaw --prefix ${path.join(home.home, "prefix")} openclaw@2026.12.1-beta.2 --no-fund --no-audit --loglevel=error --min-release-age=0 && (sudo systemctl reset-failed ${mismatch.mismatch.unitName} || true) && sudo systemctl start ${mismatch.mismatch.unitName}`,
-      ),
+      expect.stringContaining("cannot inspect that account's state"),
     );
+    expect(refusal).toHaveProperty("message", expect.stringContaining("unit was not stopped"));
+    expect(refusal).toHaveProperty("message", expect.stringContaining("Inspect"));
+    expect(refusal).toHaveProperty("message", expect.stringContaining("If it runs"));
+    expect(refusal).not.toHaveProperty("message", expect.stringContaining("sudo systemctl stop"));
+    expect(refusal).not.toHaveProperty("message", expect.stringContaining("sudo npm"));
     await captureCliUncaughtExceptionListener(() => import("../index.js"));
     expect(finalization).toHaveBeenCalledOnce();
     await finalization.mock.calls[0]![0].onError(refusal);
@@ -449,7 +667,7 @@ it("keeps the installed package when the service runtime cannot run the target",
   ).toBe("2026.11.28");
 });
 
-it("does not inspect activity until the blocking systemctl restart completes", async () => {
+it("captures the restart baseline after systemctl completes", async () => {
   const started = createDeferredCore();
   const completed = createDeferredCore();
   native.restart.mockImplementation(async () => {
@@ -462,7 +680,82 @@ it("does not inspect activity until the blocking systemctl restart completes", a
   expect(native.unit).not.toHaveBeenCalled();
   completed.resolve();
   await updating;
-  expect(native.unit).toHaveBeenCalled();
+  expect(native.unit).toHaveBeenCalledOnce();
+});
+
+it("tracks the current MainPID until the restarted Gateway is ready", async () => {
+  native.unit
+    .mockResolvedValueOnce({
+      code: 0,
+      stdout: "ActiveState=activating\nSubState=start\nMainPID=0\nNRestarts=0\n",
+      stderr: "",
+    })
+    .mockResolvedValueOnce({
+      code: 0,
+      stdout: "ActiveState=active\nSubState=running\nMainPID=4242\nNRestarts=0\n",
+      stderr: "",
+    });
+
+  await updateCommand({ yes: true });
+
+  expect(native.unit).toHaveBeenCalledTimes(2);
+  expect(defaultRuntime.log).toHaveBeenCalledWith(
+    expect.stringContaining(
+      `openclaw-gateway.service serves a started Gateway on port ${gatewayPort}.`,
+    ),
+  );
+});
+
+it("rolls back as soon as systemd restarts the candidate during Gateway startup", async () => {
+  native.gatewayStarted = false;
+  native.unit
+    .mockResolvedValueOnce({
+      code: 0,
+      stdout: "ActiveState=active\nSubState=running\nMainPID=6000\nNRestarts=0\n",
+      stderr: "",
+    })
+    .mockResolvedValueOnce({
+      code: 0,
+      stdout: "ActiveState=activating\nSubState=auto-restart\nMainPID=0\nNRestarts=0\n",
+      stderr: "",
+    });
+  native.restart.mockImplementation(async () => {
+    native.gatewayStarted = native.restart.mock.calls.length > 1;
+    return { code: 0, stdout: "", stderr: "" };
+  });
+
+  const updating = updateCommand({ yes: true });
+  await expect(updating).rejects.toThrow("entered systemd auto-restart");
+  expect(
+    JSON.parse(await fs.readFile(path.join(native.root, "package.json"), "utf8")).version,
+  ).toBe("2026.11.28");
+  expect(native.restart).toHaveBeenCalledTimes(2);
+});
+
+it("detects candidate restarts relative to the post-restart counter", async () => {
+  native.gatewayStarted = false;
+  native.unit
+    .mockResolvedValueOnce({
+      code: 0,
+      stdout: "ActiveState=active\nSubState=running\nMainPID=6000\nNRestarts=0\n",
+      stderr: "",
+    })
+    .mockResolvedValueOnce({
+      code: 0,
+      stdout: "ActiveState=activating\nSubState=start\nMainPID=6001\nNRestarts=1\n",
+      stderr: "",
+    });
+  native.restart.mockImplementation(async () => {
+    native.gatewayStarted = native.restart.mock.calls.length > 1;
+    return { code: 0, stdout: "", stderr: "" };
+  });
+
+  const updating = updateCommand({ yes: true });
+  await expect(updating).rejects.toThrow("NRestarts changed from 0 to 1");
+  expect(
+    JSON.parse(await fs.readFile(path.join(native.root, "package.json"), "utf8")).version,
+  ).toBe("2026.11.28");
+  expect(native.restart).toHaveBeenCalledTimes(2);
 });
 
 it("restores the previous package when the new build does not stay up", async () => {
@@ -474,7 +767,7 @@ it("restores the previous package when the new build does not stay up", async ()
     })
     .mockResolvedValueOnce({
       code: 0,
-      stdout: "ActiveState=activating\nMainPID=0\nNRestarts=1\n",
+      stdout: "ActiveState=failed\nMainPID=0\nNRestarts=1\n",
       stderr: "",
     });
   native.gatewayStarted = false;
@@ -554,10 +847,30 @@ it("routes adopted immutable --sha updates before system-package updates", async
 it("accepts a package-qualified --tag without treating it as an artifact", async () => {
   const actual = await vi.importActual<typeof targetModule>("./target.js");
   native.target.mockImplementation(actual.resolveTarget);
+  native.managerCommand = trustedNpm;
+  const userBin = path.join(home.home, "user-owned-bin");
+  await fs.mkdir(userBin, { recursive: true });
+  await fs.writeFile(path.join(userBin, "npm"), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
+  vi.stubEnv("PATH", `${userBin}${path.delimiter}${path.dirname(trustedNode)}`);
+  const resolvedTrustedNpm = await fs.realpath(trustedNpm);
+  native.metadata.mockImplementation(
+    async (params: Parameters<typeof registryTarget.fetchNpmPackageTargetStatus>[0]) => {
+      const result = await params.runCommand?.(
+        ["npm", "view", "openclaw@latest", "version", "engines.node", "--json", "--global"],
+        { timeoutMs: params.timeoutMs ?? 10_000, env: params.env, cwd: params.cwd },
+      );
+      expect(result?.code).toBe(0);
+      return { version: "2026.11.29", nodeEngine: ">=24.0.0" };
+    },
+  );
   vi.spyOn(installSource, "packNpmSpecToArchive").mockRejectedValue(
     new Error("A registry tag must not be packed as an artifact"),
   );
   await updateCommand({ yes: true, tag: "openclaw@latest" });
+  expect(native.metadataCommand).toHaveBeenCalledWith(
+    expect.arrayContaining([resolvedTrustedNpm, "view", "openclaw@latest"]),
+    expect.anything(),
+  );
   expect(native.install).toHaveBeenCalledWith(
     expect.objectContaining({ installSpec: "openclaw@2026.11.29" }),
   );

@@ -67,12 +67,20 @@ export function createNpmMetadataCommandRunner(
   if (!selected && npm && !isExecutableFile(npm.command)) {
     return undefined;
   }
-  const baseEnv = withNodeRuntimePath(process.env, npm?.node ?? process.execPath);
+  const baseEnv = withNodeRuntimePath(
+    { ...process.env, ...npm?.env },
+    npm?.node ?? process.execPath,
+  );
   return async (argv, options) => {
     const command = [...(npm ? [npm.command] : resolveNpmCommand([])), ...argv.slice(1)];
+    const env = {
+      ...options.env,
+      ...(npm?.env?.PATH ? { PATH: npm.env.PATH } : {}),
+      npm_config_update_notifier: "false",
+    };
     const result = await runCommandWithTimeout(command, {
       ...options,
-      env: { ...options.env, npm_config_update_notifier: "false" },
+      env,
       baseEnv,
     });
     if (result.termination === "timeout") {

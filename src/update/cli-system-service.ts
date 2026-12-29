@@ -27,14 +27,17 @@ import {
   serviceAccountArgv,
 } from "../daemon/systemd-service-account-command.js";
 import { formatErrorMessage } from "../infra/errors.js";
+import { resolveNodeNpm } from "../infra/node-npm.js";
 import { compareSemverStrings } from "../infra/npm-registry-spec.js";
 import { runGlobalPackageUpdateSteps } from "../infra/package-update-steps.js";
 import { isSupportedBunVersion } from "../infra/runtime-guard.js";
 import { resolveEffectiveUpdateChannel } from "../infra/update-channels.js";
+import type { CommandRunner } from "../infra/update-global-command-runner.js";
 import {
   createGlobalInstallEnv,
   detectGlobalInstallManagerForRoot,
   resolveGlobalInstallTarget,
+  type ResolvedGlobalInstallTarget,
 } from "../infra/update-global.js";
 import { isFailedUpdateStep } from "../infra/update-run-step.js";
 import { runCommandWithTimeout } from "../process/exec.js";
@@ -114,30 +117,67 @@ async function restartUntilStarted(
     execSystemctl(["--system", ...args], process.env, Math.max(1_000, deadline - Date.now())).catch(
       (error: unknown) => ({ code: 1, stdout: "", stderr: formatErrorMessage(error) }),
     );
+  const show = async () => {
+    const result = await systemctl([
+      "show",
+      unitName,
+      "--property=ActiveState,SubState,MainPID,NRestarts",
+    ]);
+    return { ...result, unit: parseKeyValueOutput(result.stdout, "=") };
+  };
   const restarted = await systemctl(["restart", unitName]);
   if (restarted.code !== 0) {
     return {
       failure: restarted.stderr.trim() || restarted.stdout.trim() || "systemctl restart failed",
     };
   }
-  const show = async () =>
-    parseKeyValueOutput(
-      (await systemctl(["show", unitName, "--property=ActiveState,MainPID,NRestarts"])).stdout,
-      "=",
-    );
-  const started = await show();
+  const afterRestart = await show();
+  if (afterRestart.code !== 0) {
+    return {
+      failure: afterRestart.stderr.trim() || afterRestart.stdout.trim() || "systemctl show failed",
+    };
+  }
+  const restartBaseline = afterRestart.unit.nrestarts;
+  let candidatePid = afterRestart.unit.mainpid;
+  if (!candidatePid || candidatePid === "0") {
+    candidatePid = undefined;
+  }
+  let latest = afterRestart;
   for (;;) {
-    const unit = await show();
-    if (
-      unit.activestate !== "active" ||
-      unit.mainpid !== started.mainpid ||
-      unit.nrestarts !== started.nrestarts
-    ) {
+    const shown = latest;
+    const unit = shown.unit;
+    if (unit.activestate !== "active" && unit.activestate !== "activating") {
       return { failure: `${unitName} stopped during startup (${unit.activestate ?? "unknown"}).` };
     }
-    const port = await findStartedGatewayPort(unit.mainpid ?? "");
-    if (port) {
-      return { port };
+    if (unit.substate === "auto-restart") {
+      return {
+        failure: `${unitName} exited before Gateway startup and entered systemd auto-restart.`,
+      };
+    }
+    if (
+      restartBaseline !== undefined &&
+      unit.nrestarts !== undefined &&
+      unit.nrestarts !== restartBaseline
+    ) {
+      return {
+        failure: `${unitName} automatically restarted during startup (NRestarts changed from ${restartBaseline} to ${unit.nrestarts}).`,
+      };
+    }
+    if (unit.mainpid && unit.mainpid !== "0") {
+      if (candidatePid && unit.mainpid !== candidatePid) {
+        return {
+          failure: `${unitName} restarted its Gateway process during startup (MainPID changed from ${candidatePid} to ${unit.mainpid}).`,
+        };
+      }
+      candidatePid ??= unit.mainpid;
+    } else if (candidatePid) {
+      return { failure: `${unitName} lost its Gateway process during startup.` };
+    }
+    if (unit.activestate === "active" && candidatePid) {
+      const port = await findStartedGatewayPort(candidatePid);
+      if (port) {
+        return { port };
+      }
     }
     if (Date.now() >= deadline) {
       return {
@@ -145,6 +185,12 @@ async function restartUntilStarted(
       };
     }
     await sleep(1_000);
+    latest = await show();
+    if (latest.code !== 0) {
+      return {
+        failure: latest.stderr.trim() || latest.stdout.trim() || "systemctl show failed",
+      };
+    }
   }
 }
 
@@ -176,7 +222,48 @@ export async function updateSystemServicePackage(
       "This system-service update replaces only the package. Run state maintenance and capability approval as the service account; Git SHAs and local override replay are not supported here.",
     );
   }
-  const manager = await detectGlobalInstallManagerForRoot(runCommandWithTimeout, root, remaining());
+  const bunUpdater = Boolean(process.versions.bun);
+  const runtimeCommand = await resolveRootOwnedExecutable(process.execPath, process.env);
+  if (!runtimeCommand) {
+    throw new Error(
+      "No root-owned Node or Bun runtime is available for package-manager execution. The package was not changed.",
+    );
+  }
+  const nodeCommand = bunUpdater
+    ? await resolveRootOwnedExecutable("node", process.env)
+    : runtimeCommand;
+  const trustedPath = [
+    ...(nodeCommand ? [path.dirname(nodeCommand)] : []),
+    path.dirname(runtimeCommand),
+    "/usr/local/sbin",
+    "/usr/local/bin",
+    "/usr/sbin",
+    "/usr/bin",
+    "/sbin",
+    "/bin",
+  ]
+    .filter((entry, index, entries) => entries.indexOf(entry) === index)
+    .join(path.delimiter);
+  const trustedEnv = { ...process.env, PATH: trustedPath };
+  const runTrustedCommand: CommandRunner = async (args, options) => {
+    const requested = args[0] ?? "";
+    const name = path.basename(requested);
+    if (name !== "npm" && name !== "pnpm" && name !== "bun") {
+      throw new Error(`No root-owned ${name || "package manager"} executable is available.`);
+    }
+    if (name !== "bun" && !nodeCommand) {
+      throw new Error(`No root-owned Node executable is available to run ${name}.`);
+    }
+    const executable = await resolveRootOwnedExecutable(requested, trustedEnv);
+    if (!executable) {
+      throw new Error(`No root-owned ${name} executable is available.`);
+    }
+    return runCommandWithTimeout([executable, ...args.slice(1)], {
+      ...options,
+      env: { ...trustedEnv, ...options.env, PATH: trustedPath },
+    });
+  };
+  const manager = await detectGlobalInstallManagerForRoot(runTrustedCommand, root, remaining());
   if (!manager) {
     throw new Error(
       "The system service's package manager could not be identified. Nothing changed.",
@@ -188,13 +275,11 @@ export async function updateSystemServicePackage(
       {
         root,
         installation: { packageManager: manager },
-        target: {
-          spec: requested,
-          source: path.isAbsolute(requested) ? "artifact" : "registry",
-          channel,
-        },
+        target: { spec: requested },
       },
       unit,
+      false,
+      manager,
     );
     process.stderr.write(`${refusal.message}\n`);
     throw new ExpectedCliError({
@@ -204,18 +289,44 @@ export async function updateSystemServicePackage(
       machineOutput: refusal.message,
     });
   }
-  const installTarget = await resolveGlobalInstallTarget({
+  const installTarget: ResolvedGlobalInstallTarget = await resolveGlobalInstallTarget({
     manager,
     pkgRoot: root,
     honorPackageRoot: true,
-    runCommand: runCommandWithTimeout,
+    runCommand: runTrustedCommand,
     timeoutMs: remaining(),
   });
+  const managerCommand = await resolveRootOwnedExecutable(installTarget.command, trustedEnv);
+  if (!managerCommand) {
+    throw new Error(
+      `No root-owned ${installTarget.manager} executable is available. The package was not changed. Install the package manager in a root-owned path and retry.`,
+    );
+  }
+  const trustedInstallTarget: ResolvedGlobalInstallTarget = {
+    ...installTarget,
+    command: managerCommand,
+  };
+  const selectedNpmCommand = nodeCommand
+    ? installTarget.manager === "npm"
+      ? managerCommand
+      : ((await resolveRootOwnedExecutable(
+          resolveNodeNpm(nodeCommand, trustedEnv).command,
+          trustedEnv,
+        )) ?? (await resolveRootOwnedExecutable("npm", trustedEnv)))
+    : undefined;
+  if (nodeCommand && !selectedNpmCommand) {
+    throw new Error(
+      "No root-owned npm executable is available for release metadata. The package was not changed.",
+    );
+  }
   await assertGlobalUpdateOwner({ root, installKind: "package", timeoutMs: remaining() });
   const target = await resolveTarget({
     kind: "package",
     channel,
     tag: normalizeTag(opts.tag) ?? undefined,
+    ...(selectedNpmCommand && nodeCommand
+      ? { npm: { command: selectedNpmCommand, node: nodeCommand, env: trustedEnv } }
+      : {}),
     timeoutMs: remaining(),
   });
   if (target.kind !== "package") {
@@ -236,7 +347,10 @@ export async function updateSystemServicePackage(
       throw new Error("Downgrade not confirmed. Nothing changed.");
     }
   }
-  const executable = unit.programArguments[0] ?? "";
+  const configuredExecutable = unit.programArguments[0] ?? "";
+  const executable = path.isAbsolute(configuredExecutable)
+    ? await fs.realpath(configuredExecutable).catch(() => configuredExecutable)
+    : configuredExecutable;
   const bun = isBunRuntime(executable);
   const nextStep = `Select a compatible runtime in ${unit.unitName}'s ExecStart and ensure it can run as ${unit.serviceUser}, then retry. The package was not changed.`;
   const runuser = await findRootOwnedRunuser();
@@ -282,15 +396,15 @@ export async function updateSystemServicePackage(
   }
   const env = await createGlobalInstallEnv(
     {
-      ...process.env,
+      ...trustedEnv,
       OPENCLAW_UPDATE_RUN_ID: undefined,
       OPENCLAW_UPDATE_RUN_HANDOFF: undefined,
     },
-    installTarget,
+    trustedInstallTarget,
   );
   let gatewayPort: number | undefined;
   const installed = await runGlobalPackageUpdateSteps({
-    installTarget,
+    installTarget: trustedInstallTarget,
     installSpec: target.spec,
     packageName: "openclaw",
     packageRoot: root,
@@ -307,7 +421,7 @@ export async function updateSystemServicePackage(
     timeoutMs: remaining(),
     workTimeoutMs: remaining(),
     env,
-    resolveLifecycleNodeRunner: () => process.execPath,
+    resolveLifecycleNodeRunner: () => nodeCommand ?? runtimeCommand,
     postVerifyStep:
       opts.restart === false
         ? undefined
@@ -402,4 +516,48 @@ export async function updateSystemServicePackage(
     defaultRuntime.log(message);
   }
   process.exitCode = 0;
+}
+
+async function resolveRootOwnedExecutable(
+  command: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string | undefined> {
+  const requested = command.trim();
+  const commandName = path.basename(requested);
+  if (!commandName) {
+    return undefined;
+  }
+  const candidates = path.isAbsolute(requested)
+    ? [requested]
+    : (env.PATH ?? "")
+        .split(path.delimiter)
+        .filter((directory) => path.isAbsolute(directory))
+        .map((directory) => path.join(directory, commandName));
+  for (const candidate of candidates) {
+    const resolved = await fs.realpath(candidate).catch(() => undefined);
+    if (!resolved || !path.isAbsolute(resolved)) {
+      continue;
+    }
+    let safe = true;
+    for (let current = resolved; ; current = path.dirname(current)) {
+      const stat = await fs.stat(current).catch(() => undefined);
+      if (
+        !stat ||
+        stat.uid !== 0 ||
+        (stat.mode & 0o022) !== 0 ||
+        (current === resolved ? !stat.isFile() || (stat.mode & 0o111) === 0 : !stat.isDirectory())
+      ) {
+        safe = false;
+        break;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+    }
+    if (safe) {
+      return resolved;
+    }
+  }
+  return undefined;
 }

@@ -2,7 +2,7 @@ import path from "node:path";
 import { isExecutableFile, resolveExecutableFromPathEnv } from "./executable-path.js";
 import { resolveEnvironmentValue } from "./process-env.js";
 
-export type NodeNpm = { command: string; node: string };
+export type NodeNpm = { command: string; node: string; env?: NodeJS.ProcessEnv };
 
 export function resolveNodeNpm(node: string, env: NodeJS.ProcessEnv): NodeNpm {
   const windows = process.platform === "win32";
