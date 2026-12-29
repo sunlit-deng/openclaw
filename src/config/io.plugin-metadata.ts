@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { listAgentWorkspaceDirs } from "../agents/workspace-dirs.js";
 import { prepareBundledDiscoveryMode } from "../plugins/bundled-discovery-state.js";
 import { getCompatibleProcessGatewayPluginMetadataSnapshot } from "../plugins/current-plugin-metadata-snapshot.js";
@@ -42,7 +43,29 @@ function mergeRegistries(registries: readonly PluginManifestRegistry[]): PluginM
     string,
     { plugin: PluginManifestRegistry["plugins"][number]; sources: Set<string> }
   >();
-  const diagnostics = registries.flatMap((registry) => registry.diagnostics);
+  const diagnostics: PluginManifestRegistry["diagnostics"] = [];
+  const configuredPathDiagnostics = new Map<
+    string | undefined,
+    PluginManifestRegistry["diagnostics"]
+  >();
+  for (const registry of registries) {
+    for (const diagnostic of registry.diagnostics) {
+      const sameSourceDiagnostics = configuredPathDiagnostics.get(diagnostic.source);
+      if (
+        diagnostic.code === "configured-plugin-path-unavailable" &&
+        sameSourceDiagnostics?.some((existing) => isDeepStrictEqual(existing, diagnostic))
+      ) {
+        continue;
+      }
+      diagnostics.push(diagnostic);
+      if (diagnostic.code === "configured-plugin-path-unavailable") {
+        configuredPathDiagnostics.set(diagnostic.source, [
+          ...(sameSourceDiagnostics ?? []),
+          diagnostic,
+        ]);
+      }
+    }
+  }
   for (const registry of registries) {
     for (const plugin of registry.plugins) {
       const id = normalizePluginPolicyId(plugin.id);

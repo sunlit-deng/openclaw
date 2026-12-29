@@ -8,7 +8,10 @@ import { persistRequestedUpdateChannel } from "../cli/update-cli/update-command-
 import { createPluginMetadataSnapshotFixture } from "../plugins/plugin-metadata.test-support.js";
 import { defaultRuntime } from "../runtime.js";
 import * as stateDb from "../state/openclaw-state-db.js";
-import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
+import {
+  withOpenClawTestState,
+  type OpenClawTestState,
+} from "../test-utils/openclaw-test-state.js";
 import { createConfigIO } from "./io.js";
 import * as metadata from "./io.plugin-metadata.js";
 import { REDACTED_SENTINEL } from "./redact-sentinel.js";
@@ -17,7 +20,7 @@ import type { OpenClawConfig } from "./types.js";
 afterEach(() => vi.restoreAllMocks());
 
 async function runCli(
-  config: OpenClawConfig,
+  config: OpenClawConfig | ((state: OpenClawTestState) => OpenClawConfig),
   args?: string[],
   before?: (env: NodeJS.ProcessEnv) => Promise<void>,
 ) {
@@ -29,7 +32,7 @@ async function runCli(
     vi.spyOn(defaultRuntime, "error").mockImplementation(() => {});
   }
   await withOpenClawTestState({ prefix: "config-cli-validation-" }, async (state) => {
-    await state.writeConfig(config);
+    await state.writeConfig(typeof config === "function" ? config(state) : config);
     const raw = fs.readFileSync(state.configPath, "utf8");
     await before?.(state.env);
     const program = new Command();
@@ -47,6 +50,47 @@ async function runCli(
   });
   return output;
 }
+
+it.each([
+  { workspaceCount: 1, missingPathCount: 1, expectedWarnings: 1 },
+  { workspaceCount: 5, missingPathCount: 1, expectedWarnings: 1 },
+  { workspaceCount: 5, missingPathCount: 2, expectedWarnings: 2 },
+])(
+  "reports each distinct missing plugin load path once across $workspaceCount agent workspaces",
+  async ({ workspaceCount, missingPathCount, expectedWarnings }) => {
+    const output = await runCli((state) => {
+      const workspacePaths = Array.from({ length: workspaceCount }, (_, index) =>
+        state.path("agent-workspaces", `ws${index + 1}`),
+      );
+      for (const workspacePath of workspacePaths) {
+        fs.mkdirSync(workspacePath, { recursive: true });
+      }
+      const entries = Object.fromEntries(
+        Array.from({ length: 5 }, (_, index) => [
+          `agent-${index + 1}`,
+          { workspace: workspacePaths[index % workspaceCount]! },
+        ]),
+      );
+      return {
+        plugins: {
+          load: {
+            paths: Array.from({ length: missingPathCount }, (_, index) =>
+              state.path("missing-plugin-paths", `path-${index + 1}`),
+            ),
+          },
+        },
+        agents: { ownership: "explicit", entries },
+      };
+    });
+    const warnings = (
+      output as { warnings?: Array<{ path?: string; source?: string; message?: string }> }
+    ).warnings?.filter((warning) => warning.path === "plugins.load.paths");
+    expect(output).toMatchObject({ valid: true });
+    expect(warnings).toHaveLength(expectedWarnings);
+    expect(new Set(warnings?.map((warning) => warning.source)).size).toBe(missingPathCount);
+    expect(new Set(warnings?.map((warning) => warning.message)).size).toBe(missingPathCount);
+  },
+);
 
 it.each(["get", "validate"] as const)("core %s redacts without metadata", async (command) => {
   vi.spyOn(metadata, "resolveConfigWidePluginMetadataSnapshotAsync").mockRejectedValue(

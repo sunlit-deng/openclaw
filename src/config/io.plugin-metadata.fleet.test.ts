@@ -75,11 +75,33 @@ it.each(["sync", "async"] as const)(
     const source = createPluginMetadataSnapshotFixture({
       plugins: [{ id: "shared", providers: ["shared"], configSchema }],
     });
+    const missingPathDiagnostic = {
+      level: "warn" as const,
+      code: "configured-plugin-path-unavailable" as const,
+      configDisposition: "preserve" as const,
+      source: "/synthetic/missing-one",
+      message: "Configured plugin load path is unavailable: /synthetic/missing-one",
+    };
+    const secondMissingPathDiagnostic = {
+      ...missingPathDiagnostic,
+      source: "/synthetic/missing-two",
+      message: "Configured plugin load path is unavailable: /synthetic/missing-two",
+    };
+    const repeatedOtherDiagnostic = {
+      level: "warn" as const,
+      code: "plugin-verification" as const,
+      source: "/synthetic/plugin-verification",
+      message: "Plugin verification needs attention",
+    };
+    const manifestRegistry = {
+      ...source.manifestRegistry,
+      diagnostics: [missingPathDiagnostic, secondMissingPathDiagnostic, repeatedOtherDiagnostic],
+    };
     loadRegistry.mockImplementation(({ workspaceDir }: { workspaceDir: string }) => ({
       snapshot: { ...source.index, workspaceDir },
       source: "derived",
       diagnostics: [],
-      manifestRegistry: source.manifestRegistry,
+      manifestRegistry,
     }));
     const config = {
       agents: {
@@ -107,6 +129,20 @@ it.each(["sync", "async"] as const)(
         expect(snapshot.owners.providers.get("shared")).toEqual(["shared"]);
         expect(snapshot.registryIndex.workspaceDir).toBe("/fleet/first");
         expect(snapshot.manifestRegistry.plugins[0]?.configSchema).toBe(configSchema);
+        expect(
+          snapshot.manifestRegistry.diagnostics.map(({ code, source }) => ({ code, source })),
+        ).toEqual([
+          { code: "configured-plugin-path-unavailable", source: "/synthetic/missing-one" },
+          { code: "configured-plugin-path-unavailable", source: "/synthetic/missing-two" },
+          { code: "plugin-verification", source: "/synthetic/plugin-verification" },
+          { code: "plugin-verification", source: "/synthetic/plugin-verification" },
+          { code: "plugin-verification", source: "/synthetic/plugin-verification" },
+        ]);
+        expect(snapshot.manifestRegistry.diagnostics[0]).toMatchObject({
+          level: "warn",
+          configDisposition: "preserve",
+          message: "Configured plugin load path is unavailable: /synthetic/missing-one",
+        });
         expect(Object.isFrozen(source.index)).toBe(false);
         expect(selectWorkspaces).toHaveBeenCalledTimes(1);
         expect(await read(params)).toBe(snapshot);
