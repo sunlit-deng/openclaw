@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "changed",
+  "head": "53d0f62f7d401b59ac3754f07ca1e7ec69fc6a5b",
+  "base": "50d80c531a8f5110cf62d83738d69d4ff57c4537",
+  "tests": [
+    "src/update/cli.system-service.test.ts",
+    "src/cli/update-cli/update-command-admit.service-account.test.ts",
+    "src/update/target-package.test.ts",
+    "src/update/preflight.test.ts"
+  ],
+  "proofSha256": "1bd4f74fe5e0f42573cb6030939a4bdff2498929e3cf8c9530726fa80d32533c"
+}
