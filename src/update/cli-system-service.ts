@@ -31,10 +31,13 @@ import { compareSemverStrings } from "../infra/npm-registry-spec.js";
 import { runGlobalPackageUpdateSteps } from "../infra/package-update-steps.js";
 import { isSupportedBunVersion } from "../infra/runtime-guard.js";
 import { resolveEffectiveUpdateChannel } from "../infra/update-channels.js";
+import type { CommandRunner } from "../infra/update-global-command-runner.js";
 import {
   createGlobalInstallEnv,
   detectGlobalInstallManagerForRoot,
   resolveGlobalInstallTarget,
+  type GlobalInstallManager,
+  type ResolvedGlobalInstallTarget,
 } from "../infra/update-global.js";
 import { isFailedUpdateStep } from "../infra/update-run-step.js";
 import { runCommandWithTimeout } from "../process/exec.js";
@@ -125,19 +128,16 @@ async function restartUntilStarted(
       (await systemctl(["show", unitName, "--property=ActiveState,MainPID,NRestarts"])).stdout,
       "=",
     );
-  const started = await show();
   for (;;) {
     const unit = await show();
-    if (
-      unit.activestate !== "active" ||
-      unit.mainpid !== started.mainpid ||
-      unit.nrestarts !== started.nrestarts
-    ) {
+    if (unit.activestate !== "active" && unit.activestate !== "activating") {
       return { failure: `${unitName} stopped during startup (${unit.activestate ?? "unknown"}).` };
     }
-    const port = await findStartedGatewayPort(unit.mainpid ?? "");
-    if (port) {
-      return { port };
+    if (unit.activestate === "active" && unit.mainpid) {
+      const port = await findStartedGatewayPort(unit.mainpid);
+      if (port) {
+        return { port };
+      }
     }
     if (Date.now() >= deadline) {
       return {
@@ -176,7 +176,30 @@ export async function updateSystemServicePackage(
       "This system-service update replaces only the package. Run state maintenance and capability approval as the service account; Git SHAs and local override replay are not supported here.",
     );
   }
-  const manager = await detectGlobalInstallManagerForRoot(runCommandWithTimeout, root, remaining());
+  const managerCommands = new Map<GlobalInstallManager, string>();
+  for (const name of ["npm", "pnpm", "bun"] as const) {
+    const executable = await resolveRootOwnedExecutable(name, process.env);
+    if (executable) {
+      managerCommands.set(name, executable);
+    }
+  }
+  const runTrustedCommand: CommandRunner = (args, options) => {
+    const requested = args[0] ?? "";
+    // SAFETY: only names in this map, populated from root-owned allowlisted executables, are accepted.
+    const name = path.basename(requested) as GlobalInstallManager;
+    const executable = managerCommands.has(name)
+      ? managerCommands.get(name)
+      : [...managerCommands.values()].includes(requested)
+        ? requested
+        : undefined;
+    if (!executable) {
+      return Promise.reject(
+        new Error(`No root-owned ${name || "package manager"} executable is available.`),
+      );
+    }
+    return runCommandWithTimeout([executable, ...args.slice(1)], options);
+  };
+  const manager = await detectGlobalInstallManagerForRoot(runTrustedCommand, root, remaining());
   if (!manager) {
     throw new Error(
       "The system service's package manager could not be identified. Nothing changed.",
@@ -187,12 +210,7 @@ export async function updateSystemServicePackage(
     const refusal = formatSystemServiceAccountRefusal(
       {
         root,
-        installation: { packageManager: manager },
-        target: {
-          spec: requested,
-          source: path.isAbsolute(requested) ? "artifact" : "registry",
-          channel,
-        },
+        target: { spec: requested },
       },
       unit,
     );
@@ -204,11 +222,17 @@ export async function updateSystemServicePackage(
       machineOutput: refusal.message,
     });
   }
-  const installTarget = await resolveGlobalInstallTarget({
-    manager,
+  const managerCommand = managerCommands.get(manager);
+  if (!managerCommand) {
+    throw new Error(
+      `No root-owned ${manager} executable is available. The package was not changed. Install the package manager in a root-owned path and retry.`,
+    );
+  }
+  const installTarget: ResolvedGlobalInstallTarget = await resolveGlobalInstallTarget({
+    manager: { manager, command: managerCommand },
     pkgRoot: root,
     honorPackageRoot: true,
-    runCommand: runCommandWithTimeout,
+    runCommand: runTrustedCommand,
     timeoutMs: remaining(),
   });
   await assertGlobalUpdateOwner({ root, installKind: "package", timeoutMs: remaining() });
@@ -402,4 +426,48 @@ export async function updateSystemServicePackage(
     defaultRuntime.log(message);
   }
   process.exitCode = 0;
+}
+
+async function resolveRootOwnedExecutable(
+  command: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string | undefined> {
+  const commandName = path.basename(command.trim());
+  if (!commandName) {
+    return undefined;
+  }
+  const candidates = [
+    ...(path.isAbsolute(command) ? [command] : []),
+    ...(env.PATH ?? "")
+      .split(path.delimiter)
+      .filter((directory) => path.isAbsolute(directory))
+      .map((directory) => path.join(directory, commandName)),
+  ];
+  for (const candidate of candidates) {
+    const resolved = await fs.realpath(candidate).catch(() => undefined);
+    if (!resolved || !path.isAbsolute(resolved)) {
+      continue;
+    }
+    let safe = true;
+    for (let current = resolved; ; current = path.dirname(current)) {
+      const stat = await fs.stat(current).catch(() => undefined);
+      if (
+        !stat ||
+        stat.uid !== 0 ||
+        (stat.mode & 0o022) !== 0 ||
+        (current === resolved ? !stat.isFile() || (stat.mode & 0o111) === 0 : !stat.isDirectory())
+      ) {
+        safe = false;
+        break;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+    }
+    if (safe) {
+      return resolved;
+    }
+  }
+  return undefined;
 }
