@@ -7,10 +7,12 @@ import {
   getControlUiContextHandle,
 } from "../test-helpers/control-ui-e2e-context.ts";
 import {
+  createBuiltProductionChatFlowE2eSuite,
   createChatFlowE2eSuite,
   installMockGateway,
   requireRecord,
   requireString,
+  traceStyleRecalcElementCounts,
   waitForChatScrollIdle,
 } from "./chat-flow.test-support.ts";
 import {
@@ -796,6 +798,68 @@ suite.define(() => {
       const idle = await page.evaluate(() => (window as ScopedWindow).ocIdleProbe!);
       expect(idle.longTaskMs).toBeLessThanOrEqual(IDLE_LONGTASK_TOTAL_CEILING_MS);
       expect(taskDurationMs).toBeLessThanOrEqual(IDLE_TASK_DURATION_CEILING_MS);
+    });
+  });
+});
+
+const productionSuite = createBuiltProductionChatFlowE2eSuite();
+
+productionSuite.define(() => {
+  it("streams a long reply without restyling the whole message after chat menus warm up", async () => {
+    await productionSuite.withPage(createControlUiE2eContextOptions(), async ({ page }) => {
+      const gateway = await installMockGateway(page);
+      await page.goto(`${productionSuite.server.baseUrl}chat`);
+      await gateway.waitForRequest("sessions.messages.subscribe");
+      await settleInitialModelCatalog(page, gateway);
+      const runId = await openStreamingTurn(page, gateway, "style invalidation stream probe");
+      await waitForChatMenuWarmup(page);
+      await waitForChatScrollIdle(page);
+
+      const chunks = [
+        "```ts\nconst streamedReply = true;\n```\n\n",
+        ...Array.from(
+          { length: 380 },
+          (_, index) =>
+            `Paragraph ${index + 1}: steady streaming keeps the rendered reply readable while the sidebar remains closed.\n\n`,
+        ),
+        "STYLE-TAIL-SENTINEL",
+      ];
+      const elementCounts = await traceStyleRecalcElementCounts(page, async () => {
+        await page.evaluate(
+          ({ runId: targetRunId, chunks: targetChunks }) => {
+            const gateway = (window as ScopedWindow).openclawControlUiE2eGateway;
+            if (!gateway) {
+              throw new Error("mock gateway handle missing");
+            }
+            let index = 0;
+            const emitNext = () => {
+              const chunk = targetChunks[index]!;
+              index += 1;
+              gateway.emit("chat", {
+                deltaText: chunk,
+                message: {
+                  content: [{ text: chunk, type: "text" }],
+                  role: "assistant",
+                  timestamp: Date.now(),
+                },
+                runId: targetRunId,
+                sessionKey: "main",
+                state: "delta",
+              });
+              if (index < targetChunks.length) {
+                setTimeout(emitNext, 20);
+              }
+            };
+            emitNext();
+          },
+          { runId, chunks },
+        );
+        await page.getByText("STYLE-TAIL-SENTINEL").waitFor({ state: "visible" });
+      });
+
+      console.info(`STYLE_RECALC_ELEMENTS_PER_UPDATE=${JSON.stringify(elementCounts)}`);
+      expect(elementCounts.length).toBeGreaterThan(0);
+      expect(Math.max(...elementCounts)).toBeLessThanOrEqual(1_000);
     });
   });
 });

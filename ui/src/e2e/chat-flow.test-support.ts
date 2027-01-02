@@ -4,7 +4,11 @@ import { expectDefined } from "@openclaw/normalization-core";
 import type { Locator, Page } from "playwright";
 import { expect } from "vitest";
 import { createRequireRecord } from "../../../test/helpers/record.js";
-import { installMockGateway, type MockGatewayRequest } from "../test-helpers/control-ui-e2e.ts";
+import {
+  installMockGateway,
+  startBuiltControlUiE2eServer,
+  type MockGatewayRequest,
+} from "../test-helpers/control-ui-e2e.ts";
 import {
   createControlUiE2eContextOptions,
   createControlUiE2eSuite,
@@ -101,6 +105,63 @@ export function createChatFlowE2eSuite(
     trackBrowserContexts: true,
     unavailableMessage: (executablePath) =>
       `Playwright Chromium is not installed or cannot start at ${executablePath}. Run \`pnpm --dir ui exec playwright install --with-deps chromium\`, set PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH to a compatible browser, or set OPENCLAW_UI_E2E_ALLOW_MISSING_CHROMIUM=1 only when intentionally skipping this lane.`,
+  });
+}
+
+export function createBuiltProductionChatFlowE2eSuite() {
+  return createControlUiE2eSuite({
+    name: "Control UI production mocked Gateway E2E",
+    trackBrowserContexts: true,
+    startServer: () => startBuiltControlUiE2eServer(path.join(process.cwd(), "dist/control-ui")),
+  });
+}
+
+type ChromeTraceEvent = {
+  name?: string;
+  args?: {
+    data?: Record<string, unknown>;
+    beginData?: Record<string, unknown>;
+    endData?: Record<string, unknown>;
+  };
+};
+
+export async function traceStyleRecalcElementCounts(
+  page: Page,
+  action: () => Promise<void>,
+): Promise<number[]> {
+  const cdp = await page.context().newCDPSession(page);
+  const events: ChromeTraceEvent[] = [];
+  cdp.on("Tracing.dataCollected", ({ value }) => {
+    events.push(...(value as ChromeTraceEvent[]));
+  });
+  let tracingStarted = false;
+  try {
+    await cdp.send("Tracing.start", {
+      categories:
+        "blink,devtools.timeline,disabled-by-default-devtools.timeline,disabled-by-default-devtools.timeline.invalidationTracking",
+      transferMode: "ReportEvents",
+    });
+    tracingStarted = true;
+    await action();
+  } finally {
+    if (tracingStarted) {
+      const completed = new Promise<void>((resolve) => {
+        cdp.once("Tracing.tracingComplete", () => resolve());
+      });
+      await cdp.send("Tracing.end");
+      await completed;
+    }
+    await cdp.detach();
+  }
+  return events.flatMap((event) => {
+    if (event.name !== "UpdateLayoutTree") {
+      return [];
+    }
+    const args = event.args;
+    const count = [args?.endData?.elementCount, args?.data?.elementCount, args?.beginData?.elementCount].find(
+      (value): value is number => typeof value === "number" && Number.isFinite(value),
+    );
+    return count === undefined ? [] : [count];
   });
 }
 
