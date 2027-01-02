@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "repository": "sunlit-deng/openclaw",
+  "profile": "targeted-ui",
+  "head": "66207e4815f35c7cbbb1468039f5a7e8b1c009cc",
+  "base": "f58505662d944299b2b372d15595e602ab88fdab",
+  "tests": [
+    "ui/src/components/app-sidebar-session-filter.browser.test.ts"
+  ],
+  "proofSha256": "546263521ba60cd2084b5b0020c317ac020be573994a33411ff904aa1fe8e280"
+}
